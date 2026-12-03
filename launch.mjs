@@ -10,7 +10,7 @@ if (args.length) {
   const windows = process.platform === 'win32';
   const script = fileURLToPath(new URL(windows ? 'install.ps1' : 'install.sh', import.meta.url));
   const command = windows ? 'powershell.exe' : 'bash';
-  const flags = windows ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'] : [];
+  const flags = windows ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'] : [];
   const child = spawn(command, [...flags, script], { stdio: 'inherit' });
   child.once('error', error => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
   child.once('exit', (code, signal) => { process.exitCode = code ?? (signal === 'SIGINT' ? 130 : 143); });

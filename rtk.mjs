@@ -10,7 +10,7 @@ export async function setupRtk(bin, termux, run, log) {
   const suffix = { linux: 'unknown-linux-musl', darwin: 'apple-darwin', win32: 'pc-windows-msvc' }[platform];
   if (termux || !cpu || !suffix || (windows && arch !== 'x64')) {
     log('No supported RTK binary for this platform; the optimizer can run without RTK.');
-    return;
+    return false;
   }
   const name = windows ? 'rtk.exe' : 'rtk';
   const path = join(bin, name);
@@ -20,7 +20,7 @@ export async function setupRtk(bin, termux, run, log) {
   if (!/^v\d+\.\d+\.\d+$/.test(tag ?? '')) throw new Error('Could not resolve the stable RTK release');
   if (existsSync(path)) {
     const version = (await run(path, ['--version'], true)).trim().split(/\s+/)[1];
-    if (`v${version}` === tag) return;
+    if (`v${version}` === tag) return false;
   }
   const url = `${releases}/download/${tag}`;
   const asset = `rtk-oss-${cpu}-${suffix}.${windows ? 'zip' : 'tar.gz'}`;
@@ -41,6 +41,7 @@ export async function setupRtk(bin, termux, run, log) {
     await chmod(candidate, 0o755);
     await run(candidate, ['--version']);
     await rename(candidate, path);
+    return true;
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

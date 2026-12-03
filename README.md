@@ -9,14 +9,13 @@
 
 ## What gets installed
 
-- **Hands-off setup:** installs Node.js and Pi without prompts, using [fnm](https://github.com/Schniz/fnm) on desktop and Termux packages on Android.
-- **Live progress:** a rotating ASCII torus fills as each step completes, alongside live logs. Small or redirected terminals get plain text.
-- **Curated setup:** installs [20 Pi packages](packages.json), including `pi-intercom`, and applies the [Pi](pi-settings.json) and [Open TUI](open-tui.json) presets.
-- **RTK:** installs the [RTK OSS](https://github.com/rtk-ai/rtk) binary on supported desktop systems for `pi-rtk-optimizer`. The [RTK preset](rtk-settings.json) compacts build, test and lint output without rewriting commands or compacting file reads.
+- **System-wide:** Pi and `pi-flavour-manager` go in `/usr/local` on Linux, macOS and WSL; under `%ProgramFiles%\PiArro000` with machine PATH entries on Windows; under `$PREFIX` on Termux. Unix launchers live in the platform’s standard `bin` directory. Existing Unix commands are not overwritten. The installer refuses to elevate into Unix install directories that are symlinks or writable by non-root users.
+- **Shared tools:** a compatible Node.js already on PATH is reused, including one from another version manager. If missing or too old, the installer asks before provisioning a shared Node.js LTS via fnm (or `pkg` on Termux). It does not change your version manager’s default or replace an existing `node` command; the Pi launchers can fall back to the shared runtime even if an older Node takes precedence in your shell. RTK is reused if found on PATH; otherwise the supported desktop binary is downloaded and checksum-verified.
+- **Per user:** [20 Pi packages](packages.json) under the user’s Pi setup. Optional presets enable Codemode (`+codemode`), Monokai Contrast, Open TUI and the RTK optimizer configuration. Guardrails remains opt-in.
 
 ## Requirements
 
-A regular user account and internet access. Linux/macOS need Bash and `curl` (`unzip` for fnm). Native Windows needs PowerShell; install [Git for Windows](https://git-scm.com/download/win) for Pi’s shell tools. Android needs a current [Termux](https://github.com/termux/termux-app#installation) build.
+Run as your regular user. System publication and removal require `sudo` on Linux/macOS/WSL or UAC on Windows. Termux does not use Android root. You need internet access, Node.js **22.19.0 or newer** with npm (or accept the installer’s prompt), and `tar` on desktop. Installing fnm on Linux/macOS also needs Bash, `curl` and `unzip`. Git is needed for the `npx` GitHub route and for Pi’s shell tools on Windows. A non-interactive run with no compatible Node stops rather than installing one without consent.
 
 ## Installation
 
@@ -44,12 +43,6 @@ Run in Bash (`tar` required):
 )
 ```
 
-On Debian/Ubuntu (including Debian-based SBX images), if Node cannot find `libatomic.so.1`, the installer announces the fallback and uses `sudo` to install `libatomic1`. Enter your password if prompted. If `sudo` is unavailable or not permitted, run this inside the container as root, then retry the installer as a regular user:
-
-```sh
-apt-get update && apt-get install -y libatomic1
-```
-
 ### Native Windows
 
 Run in PowerShell:
@@ -61,7 +54,7 @@ try {
     $zip = Join-Path $work 'source.zip'
     Invoke-WebRequest -UseBasicParsing 'https://github.com/arro000/pi-arro000-flavour-install/archive/refs/heads/main.zip' -OutFile $zip
     Expand-Archive -LiteralPath $zip -DestinationPath $work
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $work 'pi-arro000-flavour-install-main/install.ps1')
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $work 'pi-arro000-flavour-install-main/install.ps1')
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force
 }
@@ -75,33 +68,20 @@ pkg install -y git &&
   bash pi-arro000-flavour-install/install.sh
 ```
 
-Termux uses its native `nodejs` and `npm` packages instead of fnm. Windows and Termux install Pi in a dedicated npm prefix without replacing other Pi binaries. The installer adds its launcher directory to Bash and Zsh startup files or to the Windows user PATH. On Linux and macOS, if `~/.local/bin` is already on `PATH`, the installer also links the commands there without replacing existing files. Open a new shell if `pi` is not found. For direct SBX execution without shell startup files, use `sbx exec <sandbox> pi --version` when `~/.local/bin` is on the sandbox PATH, or use the absolute launch path printed by the installer. RTK has no upstream Android binary; Termux can use an existing `rtk` on `PATH` if you have one. Other native extensions may also have platform-specific limits.
+## Manage, migrate or uninstall
 
-Guardrails (`@aliou/pi-guardrails`) is optional. If it is not already configured, the installer asks whether to add it. The default is **No**; non-interactive runs skip it. If it is already configured, it is updated without asking. After opting in, run `/guardrails:onboarding` in Pi to configure its rules.
-
-## Updating
-
-Close Pi and rerun the same installer command. It updates Pi, RTK where supported, and the configured flavour extensions, and installs only missing entries. In an interactive terminal, you can opt in to reapplying the RTK and Open TUI presets. The default is **No**, and non-interactive updates skip the presets. The Pi preset is not reapplied during updates, and unrelated extensions are not updated.
-
-## Uninstall
-
-Close Pi, then run:
+Open a new shell and run (on Unix, make sure `/usr/local/bin` or Termux’s `$PREFIX/bin` is on PATH):
 
 ```sh
-pi-flavour-uninstall
+pi-flavour-manager
 ```
 
-This removes the launchers, RTK, the extensions added by tracked installations, and Pi itself if the flavour installed it from scratch. Settings, sessions, credentials, older untracked installations, and shared dependencies such as fnm, Node.js and system packages are kept.
+1. **Update** checks the installer version on GitHub, asks before installing a newer revision, and otherwise updates Pi, the tracked flavour package list and RTK if installed by the flavour. This action does not update or replace Node.js or fnm. `pi-flavour-manager --version` prints the installed flavour version.
+2. **Apply / remove presets** changes only this user’s settings. Removal restores tracked values if they haven’t changed since application. Older settings with no ownership record are not guessed or removed.
+3. **Migrate legacy installation** checks the new Pi first, imports the prior extension tracking, and disables the old flavour’s launchers, symlinks and PATH entries. It keeps old binaries and config; legacy launcher files are renamed to `.legacy`. Open a new shell after migration.
+4. **Uninstall** removes the system Pi and manager for all users, and tracked extensions for the current user. It asks separately about presets and about each flavour-installed shared tool (RTK, fnm and the fallback Node runtime). External tools and Termux packages are kept.
 
-## Quick start
-
-1. Open a new shell and run `pi`. In the current shell, use the launcher path printed by the installer.
-2. Run `/login` to connect a provider, then `/model` to select an available model.
-3. Run `/rtk verify` to check RTK. With two Pi sessions open, use `/intercom` to pick a session and send a message. Incoming messages can trigger a turn by default.
-
-## Privacy and safety
-
-Close Pi before running the installer. Presets replace matching keys and keep unrelated values. First-time setup preserves an existing RTK configuration. No credentials, sessions, device IDs or trust decisions are bundled. Sign in separately with `/login`; access to the configured model depends on your account. Review the package list first: Pi extensions can execute code. A failed run stops without rolling back completed steps.
+Start Pi with `pi`, then use `/login` to connect a provider and `/model` to select an available model. Close Pi before updating or uninstalling. Pi extensions can execute code under your user account; review the package list before installing. There is no global rollback if a later step fails. Other users need their own compatible Node on PATH when no shared runtime was installed.
 
 ## Development
 

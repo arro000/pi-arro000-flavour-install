@@ -22,7 +22,7 @@ jobs:
         run: |
           cp torus.mjs packages.json site/
           guide="$RUNNER_TEMP/usage"
-          awk '/^## Privacy and safety$/ {exit}
+          awk '/^## Development$/ {exit}
                /^## Installation$/ {show=1} show' README.md > "$guide.md"
           npm exec --yes --package=marked@18.3.0 -- \
             marked -i "$guide.md" -o "$guide.html"

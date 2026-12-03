@@ -1,5 +1,8 @@
 {
   "defaultModel": "gpt-6.1-sol",
   "defaultProvider": "openai",
-  "theme": "monokai-contrast"
+  "theme": "monokai-contrast",
+  "defaultTools": [
+    "+codemode"
+  ]
 }

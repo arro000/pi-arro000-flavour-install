@@ -12,6 +12,40 @@ for command in termux-info pkg rtk; do
   printf '#!/bin/sh\nexit %s\n' "$(if [[ $command == pkg ]]; then echo 99; else echo 0; fi)" > "$PREFIX/bin/$command"
   chmod +x "$PREFIX/bin/$command"
 done
+if [[ $(uname -s) == Linux ]]; then
+  mkdir "$work/libatomic-bin"
+  cat > "$work/libatomic-bin/node" <<'MOCK'
+#!/bin/sh
+case "$1" in
+-e)
+  if [ ! -f "$HOME/libatomic-installed" ]; then
+    echo 'node: error while loading shared libraries: libatomic.so.1: cannot open shared object file: No such file or directory' >&2
+    exit 127
+  fi ;;
+*/installer.mjs) echo 'installer started' ;;
+*) exit 95 ;;
+esac
+MOCK
+  cat > "$work/libatomic-bin/sudo" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/sudo-actions"
+[ "${FAIL_SUDO:-}" != 1 ] || exit 1
+case "$*" in
+'apt-get update') ;;
+'apt-get install -y libatomic1') touch "$HOME/libatomic-installed" ;;
+*) exit 96 ;;
+esac
+MOCK
+  ln -s sudo "$work/libatomic-bin/apt-get"
+  chmod +x "$work/libatomic-bin/node" "$work/libatomic-bin/sudo"
+  if FAIL_SUDO=1 PREFIX= PATH="$work/libatomic-bin:$PATH" bash install.sh > "$work/log" 2>&1; then exit 1; fi
+  grep -Fq 'Install libatomic1 (Debian/Ubuntu)' "$work/log"
+  ! grep -Fq 'installer started' "$work/log"
+  : > "$HOME/sudo-actions"
+  PREFIX= PATH="$work/libatomic-bin:$PATH" bash install.sh > "$work/log" 2>&1
+  grep -Fxq 'installer started' "$work/log"
+  [[ $(cat "$HOME/sudo-actions") == $'apt-get update\napt-get install -y libatomic1' ]]
+fi
 root="$PREFIX/lib/pi-arro000"
 cat > "$work/npm-mock.mjs" <<'JS'
 import assert from 'node:assert/strict';
@@ -38,7 +72,7 @@ if (process.argv[1]?.endsWith('/installer.mjs')) {
 }
 JS
 NODE_OPTIONS="--import=$work/npm-mock.mjs" bash install.sh > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
-[[ $(pi-flavour-manager --version) == 0.2.0 ]]
+[[ $(pi-flavour-manager --version) == 0.2.1 ]]
 [[ $(pi --version) == 9.8.7 ]]
 [[ $(wc -l < "$HOME/packages") -eq 20 ]]
 [[ ! -e $root/node && ! -e $root/fnm && ! -e $root/rtk && ! -e $HOME/.bashrc ]]

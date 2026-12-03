@@ -19,8 +19,24 @@ root=/usr/local/lib/pi-arro000
 if [[ -n ${PREFIX:-} && -x $PREFIX/bin/pkg && -x $PREFIX/bin/termux-info ]]; then
   root=$PREFIX/lib/pi-arro000
 fi
+node_probe='const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||a===22&&b>=19?0:1)'
 compatible() {
-  "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||a===22&&b>=19?0:1)' 2>/dev/null
+  local error
+  if error=$("$1" -e "$node_probe" 2>&1); then return 0; fi
+  [[ $(uname -s) == Linux && $root == /usr/local/lib/pi-arro000 && $error == *'libatomic.so.1: cannot open shared object file'* ]] || {
+    if [[ -n $error ]]; then printf '%s\n' "$error" >&2; fi
+    return 1
+  }
+  printf '%s\n' "$error" >&2
+  if command -v sudo >/dev/null && command -v apt-get >/dev/null; then
+    echo 'Node.js requires libatomic.so.1. Installing libatomic1 inside this environment.' >&2
+    if sudo apt-get update && sudo apt-get install -y libatomic1; then
+      "$1" -e "$node_probe"
+      return
+    fi
+  fi
+  echo 'Install libatomic1 (Debian/Ubuntu) or libatomic (Fedora) inside this environment and retry. If sudo is unavailable, ask the sandbox administrator.' >&2
+  exit 1
 }
 node=$(command -v node || true)
 [[ -n $node ]] && compatible "$node" && exec "$node" "$dir/installer.mjs"
@@ -52,7 +68,8 @@ if [[ -z $fnm ]]; then
 fi
 export FNM_DIR="$stage/runtime"
 "$fnm" install --lts
-node=$("$fnm" exec --using=lts-latest node -p 'process.execPath')
+# Resolve Node without starting it so its first launch can recover missing libraries.
+node=$("$fnm" exec --using=lts-latest /bin/sh -c 'command -v node')
 compatible "$node"
 PI_FLAVOUR_NODE_SOURCE=$(dirname "$(dirname "$node")") PI_FLAVOUR_FNM_SOURCE="${fnm#"$stage"/}" \
   "$node" "$dir/installer.mjs" "$stage"

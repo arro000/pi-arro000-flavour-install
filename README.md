@@ -43,6 +43,8 @@ Run in Bash (`tar` required):
 )
 ```
 
+On Debian/Ubuntu (including Debian-based sandboxes), if Node cannot load `libatomic.so.1`, `bash install.sh` tries `sudo apt-get update` and `sudo apt-get install -y libatomic1` inside that environment, then retries Node. If `npx` itself fails to start, use the Bash command above. If the sandbox does not allow `sudo`, install `libatomic1` as root inside the sandbox or add it to the sandbox image, then rerun the installer as a regular user.
+
 ### Native Windows
 
 Run in PowerShell:

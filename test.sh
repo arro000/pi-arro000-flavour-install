@@ -72,7 +72,7 @@ if (process.argv[1]?.endsWith('/installer.mjs')) {
 }
 JS
 NODE_OPTIONS="--import=$work/npm-mock.mjs" bash install.sh > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
-[[ $(pi-flavour-manager --version) == 0.2.1 ]]
+[[ $(pi-flavour-manager --version) == 0.2.2 ]]
 [[ $(pi --version) == 9.8.7 ]]
 [[ $(wc -l < "$HOME/packages") -eq 20 ]]
 [[ ! -e $root/node && ! -e $root/fnm && ! -e $root/rtk && ! -e $HOME/.bashrc ]]
@@ -82,6 +82,31 @@ printf '%s\n' '{"schema":999,"version":"99.0.0"}' > "$root/manager/installation.
 if NODE_OPTIONS="--import=$work/npm-mock.mjs" bash install.sh > "$work/log" 2>&1; then exit 1; fi
 grep -q 'Refusing to overwrite' "$work/log"
 cp "$work/manifest" "$root/manager/installation.json"
+node --input-type=module <<'JS' > "$HOME/installed-sources"
+import { readFileSync } from 'node:fs';
+const packages = JSON.parse(readFileSync('packages.json'));
+console.log(JSON.stringify({ packages: [...packages.slice(1), 'npm:my-extra-extension'] }));
+JS
+cp "$HOME/installed-sources" "$PI_CODING_AGENT_DIR/settings.json"
+: > "$HOME/packages"
+NODE_OPTIONS="--import=$work/npm-mock.mjs" node --input-type=module <<'JS' > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
+import { readFileSync } from 'node:fs';
+import { update } from './manager.mjs';
+const version = JSON.parse(readFileSync('package.json')).version;
+const sha = 'a'.repeat(40);
+globalThis.fetch = async url => {
+  if (url.endsWith('/commits/main')) return Response.json({ sha });
+  if (url.endsWith(`/${sha}/package.json`)) return Response.json({ version });
+  throw new Error(`Unexpected request: ${url}`);
+};
+await update({ packages: [] }, async () => {});
+JS
+[[ $(cat "$HOME/packages") == $'update --extensions\ninstall npm:pi-goal-x' ]]
+: > "$HOME/packages"
+NODE_OPTIONS="--import=$work/npm-mock.mjs" bash install.sh > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
+[[ $(cat "$HOME/packages") == $'update --extensions\ninstall npm:pi-goal-x' ]]
+rm "$PI_CODING_AGENT_DIR/settings.json"
+
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
@@ -93,6 +118,21 @@ import { newer } from './manager.mjs';
 import { migrate } from './migration.mjs';
 import { execute, removeSystem, scratch } from './system.mjs';
 import { setupRtk } from './rtk.mjs';
+import { progress } from './progress.mjs';
+const output = { isTTY: true, rows: 24, columns: 80, text: '', write(text) { this.text += text; } };
+process.env.TERM = 'xterm';
+const step = progress('Test', 2, output);
+await step('First', async () => {}, true);
+await assert.rejects(() => step('Second', async log => { log('child output'); throw new Error('test failure'); }, true), /test failure/);
+assert.match(output.text, /Test \[0\/2\] — First/);
+assert.match(output.text, /Test \[1\/2\] — Second/);
+assert(output.text.endsWith('\x1b[?1049lchild output\n'));
+assert(!output.text.includes('Done'));
+output.text = '';
+output.columns = 20;
+await progress('Small terminal', 1, output)('Apply', async () => {}, true);
+assert(!output.text.includes('\x1b'));
+assert.match(output.text, /Small terminal \[1\/1\] — Done/);
 assert(newer('0.10.0', '0.2.0'));
 assert(!newer('0.2.0', '0.2.0'));
 assert.throws(() => newer('banana', '0.2.0'));

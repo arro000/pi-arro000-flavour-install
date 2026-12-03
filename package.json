@@ -1,6 +1,6 @@
 {
   "name": "pi-arro000-flavour-install",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Installer for arro000’s Pi setup",
   "license": "MIT",
   "repository": "github:arro000/pi-arro000-flavour-install",
@@ -19,7 +19,8 @@
     "manager.mjs",
     "presets.mjs",
     "system.mjs",
-    "migration.mjs"
+    "migration.mjs",
+    "progress.mjs"
   ],
   "scripts": {
     "test": "bash test.sh"

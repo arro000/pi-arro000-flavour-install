@@ -78,10 +78,12 @@ Open a new shell and run (on Unix, make sure `/usr/local/bin` or Termux’s `$PR
 pi-flavour-manager
 ```
 
-1. **Update** checks the installer version on GitHub, asks before installing a newer revision, and otherwise updates Pi, the tracked flavour package list and RTK if installed by the flavour. This action does not update or replace Node.js or fnm. `pi-flavour-manager --version` prints the installed flavour version.
+1. **Update** checks the installer version on GitHub, asks before installing a newer revision, and otherwise updates Pi and RTK if installed by the flavour. It also updates all configured user packages, including ones you added yourself, and installs any missing flavour packages. Pi still respects pinned versions and ignores project-local packages for this command. This action does not update or replace Node.js or fnm. `pi-flavour-manager --version` prints the installed flavour version.
 2. **Apply / remove presets** changes only this user’s settings. Removal restores tracked values if they haven’t changed since application. Older settings with no ownership record are not guessed or removed.
 3. **Migrate legacy installation** checks the new Pi first, imports the prior extension tracking, and disables the old flavour’s launchers, symlinks and PATH entries. It keeps old binaries and config; legacy launcher files are renamed to `.legacy`. Open a new shell after migration.
 4. **Uninstall** removes the system Pi and manager for all users, and tracked extensions for the current user. It asks separately about presets and about each flavour-installed shared tool (RTK, fnm and the fallback Node runtime). External tools and Termux packages are kept.
+
+The manager shows progress by completed steps, with a rotating ASCII torus during non-interactive work on sufficiently large terminals. Prompts stay in the normal terminal, and small terminals show plain text progress.
 
 Start Pi with `pi`, then use `/login` to connect a provider and `/model` to select an available model. Close Pi before updating or uninstalling. Pi extensions can execute code under your user account; review the package list before installing. There is no global rollback if a later step fails. Other users need their own compatible Node on PATH when no shared runtime was installed.
 

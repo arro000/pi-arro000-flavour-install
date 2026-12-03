@@ -3,12 +3,14 @@ import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { stripVTControlCharacters } from 'node:util';
+import { progress } from './progress.mjs';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { migrate } from './migration.mjs';
 import { applyPreset, json, removePreset, saveJson } from './presets.mjs';
 import { setupRtk } from './rtk.mjs';
-import { bin, checkLaunchers, exe, execute, fnmDir, installedPi, installLaunchers, npm, onPath, publish, removeSystem, root,
+import { bin, checkLaunchers, exe, execute, fnmDir, installedPi, installLaunchers, npmCli, onPath, publish, removeSystem, root,
   rtkDir, scratch, termux, windows } from './system.mjs';
 
 const bundled = async file => JSON.parse(await readFile(new URL(file, import.meta.url), 'utf8'));
@@ -60,14 +62,15 @@ const config = {
   'rtk-settings.json': join('extensions', 'pi-rtk-optimizer', 'config.json')
 };
 async function presets(tracked, save, apply) {
-  for (const [file, name] of Object.entries(config)) {
-    if (!apply && !tracked.presets[file]) continue;
+  const files = Object.entries(config).filter(([file]) => apply || tracked.presets[file]);
+  const step = progress(apply ? 'Apply presets' : 'Remove presets', files.length);
+  for (const [file, name] of files) await step(name, async () => {
     const path = join(agent, name);
     const current = await json(path);
     if (!apply && !current) {
       delete tracked.presets[file];
       await save();
-      continue;
+      return;
     }
     if (apply) {
       const preset = await bundled(file);
@@ -84,12 +87,15 @@ async function presets(tracked, save, apply) {
       delete tracked.presets[file];
       await save();
     }
-  }
+  }, true);
 }
 
-function run(command, args, capture = false) {
+function run(command, args, capture = false, log) {
   return new Promise((ok, fail) => {
-    const child = spawn(command, args, { stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit', env });
+    const child = spawn(command, args, { stdio: log ? ['ignore', 'pipe', 'pipe'] : capture ? ['ignore', 'pipe', 'inherit'] : 'inherit', env });
+    if (log) for (const stream of [child.stdout, child.stderr]) {
+      createInterface({ input: stream }).on('line', line => log(stripVTControlCharacters(line)));
+    }
     let output = '';
     if (capture) child.stdout.on('data', data => { output += data; });
     child.once('error', fail);
@@ -113,27 +119,30 @@ function refreshPath() {
   env.PATH = [rtkDir, fnmDir, bin, dirname(process.execPath), process.env.PATH || ''].join(delimiter);
 }
 
-async function installPi() {
+async function installPi(step) {
   await scratch(async stage => {
-    npm(['install', '--prefix', stage, '--engine-strict', '--ignore-scripts', '--no-fund', '--no-audit', `${piPackage}@latest`], env);
-    await run(process.execPath, [join(stage, cli), '--version']);
-    await publish(stage, 'pi');
+    await step('Download and verify Pi', async log => {
+      await run(process.execPath, [npmCli(), 'install', '--prefix', stage, '--engine-strict', '--ignore-scripts', '--no-fund', '--no-audit', `${piPackage}@latest`], false, log);
+      await run(process.execPath, [join(stage, cli), '--version'], false, log);
+    }, true);
+    await step('Publish Pi', () => publish(stage, 'pi'));
   });
 }
 
-async function extensions(tracked, save, offer) {
+async function extensions(tracked, save, setup, log) {
   const settings = await json(join(agent, 'settings.json'), {});
-  const configured = new Map((settings.packages ?? []).flatMap(entry => {
+  const configured = new Set((settings.packages ?? []).flatMap(entry => {
     const source = typeof entry === 'string' ? entry : entry?.source;
     const name = /^npm:(@[^/]+\/[^@]+|[^@]+)(?:@.+)?$/.exec(source)?.[1];
-    return name ? [[`npm:${name}`, source]] : [];
+    return name ? [`npm:${name}`] : [];
   }));
   const sources = [...packages];
-  if (configured.has(guardrails) || (offer && await confirm('Install the optional Guardrails extension?'))) sources.push(guardrails);
+  if (setup && !configured.has(guardrails) && await confirm('Install the optional Guardrails extension?')) sources.push(guardrails);
   for (const source of sources) {
-    const existing = configured.get(source);
-    pi([existing ? 'update' : 'install', existing ?? source, '--no-approve']);
-    if (!existing && !tracked.packages.includes(source)) {
+    if (configured.has(source)) continue;
+    if (log) await run(process.execPath, [installedPi, 'install', source, '--no-approve'], false, log);
+    else pi(['install', source, '--no-approve']);
+    if (!tracked.packages.includes(source)) {
       tracked.packages.push(source);
       await save();
     }
@@ -142,7 +151,8 @@ async function extensions(tracked, save, offer) {
 
 async function legacyMigration(tracked, save) {
   pi(['--version']);
-  const migrated = await migrate(agent, tracked, [...packages, guardrails], save);
+  const migrated = await progress('Migrate', 1)('Import legacy tracking and disable launchers',
+    () => migrate(agent, tracked, [...packages, guardrails], save));
   console.log(migrated ? 'Legacy launchers disabled; user data and legacy binaries kept. Open a new shell.' : 'No tracked legacy installation found.');
 }
 
@@ -153,18 +163,21 @@ export async function bootstrap({ node, fnm } = {}) {
   await checkLaunchers();
   if (fnm) await publish(fnm, 'fnm');
   if (node) await publish(node, 'node');
-  console.log('Checking RTK and installing Pi...');
-  await tools();
+  const step = progress('Install flavour', 5);
+  await step('Check RTK', tools);
   refreshPath();
-  await installPi();
+  await installPi(step);
   await scratch(async stage => {
     for (const file of metadata.files) await copyFile(new URL(file, import.meta.url), join(stage, file));
     await copyFile(new URL('package.json', import.meta.url), join(stage, 'package.json'));
     await writeFile(join(stage, 'installation.json'), JSON.stringify({ schema, version }));
     await publish(stage, 'manager');
   });
-  await installLaunchers();
-  await extensions(tracked, save, true);
+  await step('Set up launchers', installLaunchers);
+  await step('Set up user extensions', async log => {
+    if (installed) await updateExtensions(log);
+    await extensions(tracked, save, true);
+  });
   if (await confirm('Apply the optional Pi, Open TUI and RTK presets?')) await presets(tracked, save, true);
   await save();
   if (existsSync(legacy) && await confirm('Migrate the tracked legacy installation?')) await legacyMigration(tracked, save);
@@ -178,15 +191,22 @@ async function request(url) {
   return response;
 }
 
-async function update(tracked, save) {
-  const head = await (await request(`https://api.github.com/repos/${repo}/commits/main`)).json();
-  if (!/^[a-f0-9]{40}$/.test(head.sha)) throw new Error('Invalid installer revision');
-  const latest = await (await request(`https://raw.githubusercontent.com/${repo}/${head.sha}/package.json`)).json();
+const updateExtensions = log => run(process.execPath, [installedPi, 'update', '--extensions', '--no-approve'], false, log);
+
+export async function update(tracked, save) {
+  const step = progress('Update', 6);
+  const [head, latest] = await step('Check flavour version', async () => {
+    const head = await (await request(`https://api.github.com/repos/${repo}/commits/main`)).json();
+    if (!/^[a-f0-9]{40}$/.test(head.sha)) throw new Error('Invalid installer revision');
+    return [head, await (await request(`https://raw.githubusercontent.com/${repo}/${head.sha}/package.json`)).json()];
+  }, true);
   if (newer(latest.version, version)) {
     if (!await confirm(`Install flavour ${latest.version} from ${head.sha.slice(0, 8)}?`)) return;
     await scratch(async stage => {
       const archive = join(stage, 'source.tar.gz');
-      await writeFile(archive, Buffer.from(await (await request(`https://codeload.github.com/${repo}/tar.gz/${head.sha}`)).arrayBuffer()));
+      await progress('Update manager', 1)('Download new flavour', async () => {
+        await writeFile(archive, Buffer.from(await (await request(`https://codeload.github.com/${repo}/tar.gz/${head.sha}`)).arrayBuffer()));
+      }, true);
       execute(windows ? 'tar.exe' : 'tar', ['-xf', archive, '-C', stage]);
       const source = join(stage, `pi-arro000-flavour-install-${head.sha}`, 'installer.mjs');
       const clean = { ...env };
@@ -196,12 +216,14 @@ async function update(tracked, save) {
     });
     return true;
   }
-  console.log('Checking RTK and installing Pi...');
-  await tools();
+  await step('Check RTK', tools);
   refreshPath();
-  await installPi();
-  await installLaunchers();
-  await extensions(tracked, save, false);
+  await installPi(step);
+  await step('Refresh launchers', installLaunchers);
+  await step('Update user extensions', async log => {
+    await updateExtensions(log);
+    await extensions(tracked, save, false, log);
+  }, true);
 }
 
 async function uninstall(tracked, save) {
@@ -211,19 +233,22 @@ async function uninstall(tracked, save) {
   for (const [name, label] of [['rtk', 'RTK'], ['fnm', 'fnm'], ['node', 'the shared Node.js runtime and npm']]) {
     if (existsSync(join(root, name)) && await confirm(`Also remove ${label} installed by this flavour?`)) names.push(name);
   }
-  for (const source of [...tracked.packages]) {
-    if (![...packages, guardrails].includes(source)) continue;
-    const configured = await json(join(agent, 'settings.json'), {});
-    if ((configured.packages ?? []).some(entry => {
-      const value = typeof entry === 'string' ? entry : entry?.source;
-      return value === source || value?.startsWith(`${source}@`);
-    })) {
-      pi(['remove', source, '--no-approve']);
+  const step = progress('Uninstall', 2);
+  await step('Remove tracked extensions', async log => {
+    for (const source of [...tracked.packages]) {
+      if (![...packages, guardrails].includes(source)) continue;
+      const configured = await json(join(agent, 'settings.json'), {});
+      if ((configured.packages ?? []).some(entry => {
+        const value = typeof entry === 'string' ? entry : entry?.source;
+        return value === source || value?.startsWith(`${source}@`);
+      })) {
+        await run(process.execPath, [installedPi, 'remove', source, '--no-approve'], false, log);
+      }
+      tracked.packages.splice(tracked.packages.indexOf(source), 1);
+      await save();
     }
-    tracked.packages.splice(tracked.packages.indexOf(source), 1);
-    await save();
-  }
-  await removeSystem(names);
+  }, true);
+  await step('Remove system files', () => removeSystem(names));
   console.log('Removed. Sessions, credentials, and untracked components were kept.');
   return true;
 }

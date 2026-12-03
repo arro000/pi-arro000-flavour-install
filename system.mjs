@@ -154,7 +154,7 @@ export async function removeSystem(names) {
   }
 }
 
-export function npm(args, env) {
+export function npmCli() {
   const basedir = dirname(process.execPath);
   const options = [join(basedir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
     join(basedir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')];
@@ -165,5 +165,5 @@ export function npm(args, env) {
   }
   const cli = options.find(path => path && existsSync(path));
   if (!cli) throw new Error('npm is required alongside compatible Node.js. Install npm and retry.');
-  execute(process.execPath, [cli, ...args], { env });
+  return cli;
 }

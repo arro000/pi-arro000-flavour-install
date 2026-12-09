@@ -12,9 +12,7 @@ $node = (Get-Command node.exe -CommandType Application -ErrorAction SilentlyCont
 if (!(Test-Node $node)) { $node = Join-Path $root 'node\node.exe' }
 if (!(Test-Node $node)) { $node = Join-Path $previous 'node\node.exe' }
 if (Test-Node $node) { & $node $installer; exit $LASTEXITCODE }
-if ([Console]::IsInputRedirected -or (Read-Host 'Install a per-user Node.js runtime via fnm? [y/N]') -notmatch '^(y|yes)$') {
-    throw 'Node.js >=22.19.0 is required.'
-}
+Write-Host 'Installing a per-user Node.js runtime via fnm.'
 $stage = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $stage | Out-Null
 try {

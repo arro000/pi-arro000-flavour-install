@@ -10,12 +10,12 @@
 ## What gets installed
 
 - **Per-user installation:** on Linux, macOS and WSL, Pi and the manager live in `$XDG_DATA_HOME/pi-arro000` (default `~/.local/share/pi-arro000`) with launchers in `~/.local/bin`. On Windows they live under `%LOCALAPPDATA%\PiArro000` with a user PATH entry. Termux uses its own `$PREFIX`. Existing unrelated launchers are not overwritten.
-- **Tools:** the installer reuses a compatible Node.js, including one from a version manager. If needed, it asks before installing a private Node.js runtime via fnm (or `pkg` on Termux). RTK is reused if available; otherwise the supported desktop binary is downloaded and checksum-verified.
+- **Tools:** the installer reuses a compatible Node.js, including one from a version manager. If needed, it installs a private Node.js runtime via fnm (or `pkg` on Termux). RTK is reused if available; otherwise the supported desktop binary is downloaded and checksum-verified.
 - **Per user:** [20 Pi packages](packages.json) under the user’s Pi setup. Optional presets enable Codemode (`+codemode`), Monokai Contrast, Open TUI and the RTK optimizer configuration. Guardrails remains opt-in.
 
 ## Requirements
 
-Run as your regular user. Installing and removing Pi Flavour itself does not require `sudo`, UAC or Android root. You need internet access, Node.js **22.19.0 or newer** with npm (or accept the installer’s prompt), and `tar` on desktop. Installing fnm on Linux/macOS also needs Bash, `curl` and `unzip`. Git is needed for the `npx` GitHub route and for Pi’s shell tools on Windows. A non-interactive run with no compatible Node stops rather than installing one without consent.
+Run as your regular user. Installing and removing Pi Flavour itself does not require `sudo`, UAC or Android root. You need internet access, Node.js **22.19.0 or newer** with npm (installed automatically if missing), and `tar` on desktop. Installing fnm on Linux/macOS also needs Bash, `curl` and `unzip`. Git is needed for the `npx` GitHub route and for Pi’s shell tools on Windows.
 
 ## Installation
 
@@ -85,7 +85,7 @@ Updating from a system-wide flavour installs a separate per-user copy and leaves
 3. **Migrate legacy installation** checks the new Pi first, imports the prior extension tracking, and disables the old flavour’s launchers, symlinks and PATH entries. It keeps old binaries and config; legacy launcher files are renamed to `.legacy`. Open a new shell after migration.
 4. **Uninstall** removes this user’s Pi Flavour launchers, installation and tracked extensions. It asks separately about presets and about each flavour-installed tool (RTK, fnm and the fallback Node runtime). External tools and Termux packages are kept.
 
-On Node.js 24 or newer, the manager uses [Vercel Labs TUI](https://github.com/vercel-labs/tui) for its arrow-key menu and a color torus on terminals with 256 colors or more. Smaller terminals fall back to plain text, and Node.js 22 can still use the numbered menu and ASCII progress.
+On Node.js 24 or newer, the manager uses [Vercel Labs TUI](https://github.com/vercel-labs/tui) for its arrow-key menu and a color torus on terminals with 256 colors or more. During installation and updates, the torus and progress stay above a scrolling live log. If a step fails, the recent log is printed after the terminal is restored. Smaller terminals fall back to plain text, and Node.js 22 can still use the numbered menu and ASCII progress.
 
 Start Pi with `pi`, then use `/login` to connect a provider and `/model` to select an available model. Close Pi before updating or uninstalling. Pi extensions can execute code under your user account; review the package list before installing. There is no global rollback if a later step fails.
 

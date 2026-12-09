@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync } from 'node:fs';
-import { link, lstat, mkdir, mkdtemp, readFile, readlink, rename, rm, rmdir, symlink, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, readFile, readlink, realpath, rename, rm, rmdir, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 
@@ -23,8 +23,11 @@ const quote = value => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 const ps = value => "'" + value.replaceAll("'", "''") + "'";
 const compatible = "const [a,b]=process.versions.node.split('.').map(Number);process.exit(a>22||a===22&&b>=19?0:1)";
 
-export function execute(command, args, options = {}) {
-  const result = spawnSync(command, args, { stdio: 'inherit', ...options });
+export function execute(command, args, { log, ...options } = {}) {
+  const result = spawnSync(command, args, { stdio: log ? 'pipe' : 'inherit', ...options });
+  if (log) for (const stream of [result.stdout, result.stderr]) {
+    if (stream?.length) log(stream.toString().trimEnd());
+  }
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} exited with ${result.status ?? result.signal}`);
   return result.stdout;
@@ -39,12 +42,12 @@ export function onPath(name, exclude) {
 }
 
 const shell = termux ? join(process.env.PREFIX, 'bin', 'sh') : '/bin/sh';
-function localShell(script, args) {
-  execute(shell, ['-eu', '-c', script, 'pi-flavour-manager', ...args]);
+function localShell(script, args, log) {
+  execute(shell, ['-eu', '-c', script, 'pi-flavour-manager', ...args], { log });
 }
 
-function runPowerShell(script) {
-  execute(powershell, ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`]);
+function runPowerShell(script, log) {
+  execute(powershell, ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { log });
 }
 
 export async function scratch(action) {
@@ -53,8 +56,9 @@ export async function scratch(action) {
   finally { await rm(stage, { recursive: true, force: true }); }
 }
 
-export async function publish(source, name) {
+export async function publish(source, name, log) {
   const target = join(root, name);
+  if (name === 'node') source = await realpath(source);
   if (windows) {
     const next = join(root, `.new-${name}`), old = join(root, `.old-${name}`);
     runPowerShell(`$target=${ps(target)}; $next=${ps(next)}; $old=${ps(old)};
@@ -66,26 +70,29 @@ export async function publish(source, name) {
         try { Move-Item -LiteralPath $next -Destination $target }
         catch { if (Test-Path -LiteralPath $old) { Move-Item -LiteralPath $old -Destination $target }; throw };
         if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
-      } finally { if (Test-Path -LiteralPath $next) { Remove-Item -LiteralPath $next -Recurse -Force } }`);
+      } finally { if (Test-Path -LiteralPath $next) { Remove-Item -LiteralPath $next -Recurse -Force } }`, log);
     return;
   }
   localShell(`umask 022; mkdir -p "$1"; next=$(mktemp -d "$1/.new.XXXXXXXX");
     trap 'rm -rf -- "$next"' EXIT;
     cp -R -- "$2" "$next/files"; chmod -R a+rX,go-w,u-s,g-s "$next/files";
-    if [ -L "$3" ]; then echo "Not replacing symlink: $3" >&2; exit 1; fi;
-    if [ -e "$3" ]; then mv -- "$3" "$next/previous"; fi;
+    if [ "$4" = node ]; then "$next/files/bin/node" -e "$5"; fi;
+    if [ -L "$3" ] && { [ "$4" != node ] || [ -e "$3" ]; }; then
+      echo "Not replacing symlink: $3" >&2; exit 1;
+    fi;
+    if [ -e "$3" ] || [ -L "$3" ]; then mv -- "$3" "$next/previous"; fi;
     if ! mv -- "$next/files" "$3"; then
-      if [ -e "$next/previous" ]; then mv -- "$next/previous" "$3" || trap - EXIT; fi; exit 1;
-    fi`, [root, source, target]);
+      if [ -e "$next/previous" ] || [ -L "$next/previous" ]; then mv -- "$next/previous" "$3" || trap - EXIT; fi; exit 1;
+    fi`, [root, source, target, name, compatible], log);
 }
 
-function userPath(paths, remove = false) {
+function userPath(paths, remove = false, log) {
   if (!paths.length) return;
   runPowerShell(`$dirs=@(${paths.map(ps).join(',')});
     $before=[Environment]::GetEnvironmentVariable('Path','User');
     $parts=@($before -split ';' | Where-Object { $_ -and $_ -notin $dirs });
     $after=(${remove ? '$parts' : '$dirs + $parts'}) -join ';';
-    if ($after -ne $before) { [Environment]::SetEnvironmentVariable('Path',$after,'User') }`);
+    if ($after -ne $before) { [Environment]::SetEnvironmentVariable('Path',$after,'User') }`, log);
 }
 
 const commands = ['pi', 'pi-flavour-manager'];
@@ -111,7 +118,7 @@ const linkTarget = path => readlink(path).catch(error => {
   if (!['ENOENT', 'EINVAL'].includes(error.code)) throw error;
 });
 
-export async function reconcileUserPi() {
+export async function reconcileUserPi(log = console.log) {
   if (windows) return;
   try {
     if (!termux && await linkTarget(userPi) === '/usr/local/bin/pi' && (await infoAt(originalPi))?.isFile()) {
@@ -127,12 +134,12 @@ export async function reconcileUserPi() {
           await symlink(sharedPi, join(stage, 'pi'));
           await link(userPi, originalPi);
           await rename(join(stage, 'pi'), userPi);
-          console.log(`Redirected ${userPi} to ${sharedPi}; original kept at ${originalPi}.`);
+          log(`Redirected ${userPi} to ${sharedPi}; original kept at ${originalPi}.`);
         } finally { await rm(stage, { recursive: true, force: true }); }
       }
     }
   } catch (error) {
-    console.warn(`Could not redirect ${userPi}: ${error.message}`);
+    log(`Could not redirect ${userPi}: ${error.message}`);
   }
 }
 
@@ -154,7 +161,7 @@ export async function reportLaunchers() {
   }
 }
 
-export async function installLaunchers(agent) {
+export async function installLaunchers(agent, log) {
   await checkLaunchers(agent);
   const links = commandLinks();
   await scratch(async stage => {
@@ -166,11 +173,11 @@ export async function installLaunchers(agent) {
       await writeFile(join(stage, windows ? `${name}.cmd` : name), body, { mode: 0o755 });
     }
     if (!windows) for (const name of commands) {
-      execute(join(stage, name), ['--version'], { stdio: 'pipe' });
+      execute(join(stage, name), ['--version'], { stdio: 'pipe', log });
     }
-    await publish(stage, windows ? 'bin' : 'launchers');
+    await publish(stage, windows ? 'bin' : 'launchers', log);
   });
-  if (windows) userPath([bin]);
+  if (windows) userPath([bin], false, log);
   else {
     await mkdir(bin, { recursive: true });
     for (const [name, target] of Object.entries(links)) {
@@ -180,12 +187,12 @@ export async function installLaunchers(agent) {
           existsSync(join(agent, 'flavour-bin', '.flavour.json'))) await replaceLink(target, path);
     }
   }
-  await reconcileUserPi();
+  await reconcileUserPi(log);
 }
 
-export async function removeInstallation(names) {
+export async function removeInstallation(names, log) {
   if (windows) {
-    if (names.includes('bin')) userPath([bin], true);
+    if (names.includes('bin')) userPath([bin], true, log);
     // Windows locks the Node executable until the menu process exits.
     const deferred = names.includes('node') && dirname(process.execPath).toLowerCase() === nodeDir.toLowerCase();
     const immediate = names.filter(name => !deferred || name !== 'node');
@@ -197,20 +204,20 @@ export async function removeInstallation(names) {
     const encoded = Buffer.from(cleanup, 'utf16le').toString('base64');
     runPowerShell(`foreach ($path in @(${immediate.map(name => ps(join(root, name))).join(',')})) {
       if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
-    }; ${deferred ? `Start-Process -FilePath ${ps(powershell)} -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${encoded}'` : emptyRoot}`);
+    }; ${deferred ? `Start-Process -FilePath ${ps(powershell)} -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${encoded}'` : emptyRoot}`, log);
   } else {
     if (names.includes('launchers') && await linkTarget(userPi) === sharedPi && existsSync(originalPi)) {
       await rename(originalPi, userPi);
     }
     for (const [name, target] of Object.entries(commandLinks())) {
       if (!names.includes(target.slice(root.length + 1).split('/')[0])) continue;
-      localShell('if [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; then rm -- "$1"; fi', [join(bin, name), target]);
+      localShell('if [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; then rm -- "$1"; fi', [join(bin, name), target], log);
     }
     if (termux) for (const [command, dir] of [['rtk', rtkDir], ['fnm', fnmDir], ...['node', 'npm', 'npx'].map(name => [name, nodeDir])]) {
       const path = join(bin, command);
       if (names.includes(dir === nodeDir ? 'node' : command) && await linkTarget(path) === join(dir, command)) await rm(path);
     }
-    localShell('rm -rf -- "$@"', names.map(name => join(root, name)));
+    localShell('rm -rf -- "$@"', names.map(name => join(root, name)), log);
     await rmdir(root).catch(error => { if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error; });
   }
 }

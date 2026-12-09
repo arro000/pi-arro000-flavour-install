@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { stripVTControlCharacters } from 'node:util';
 import { height, torus, torusShader } from './torus.mjs';
 
 let tui;
@@ -8,79 +9,85 @@ export async function loadTui(url = import.meta.url) {
   catch { /* The basic UI has no runtime dependencies. */ }
 }
 
-export function progress(title, total, output = process.stderr) {
-  let done = 0;
-  let frame = 0;
-  const fits = () => output.columns >= 42 && output.rows >= height + 4;
-  const animate = () => output.isTTY && process.env.TERM !== 'dumb' && fits();
-  const label = step => `${title} [${done}/${total}] — ${step}`;
-  const colors = tui?.colorDepthOf(process.env);
-  const styles = ['truecolor', '256'].includes(colors) ? tui.createStyles() : undefined;
-  const renderer = styles && tui.createRenderer(styles, { colors });
-  const draw = (step, latest = '') => {
-    const width = Math.max(1, Math.min(80, output.columns - 1));
+export async function withProgress(title, total, work, output = process.stderr) {
+  if (!total) return;
+  let done = 0, frame = 0, step = '';
+  const fits = () => output.columns >= 42 && output.rows >= height + 8;
+  const animated = output.isTTY && process.env.TERM !== 'dumb' && fits();
+  const label = () => `${title} [${done}/${total}] — ${step}`;
+  const logs = [];
+  const log = line => {
+    if (!animated) return output.write(`${line}\n`);
+    for (const row of stripVTControlCharacters(String(line)).split(/\r?\n/)) {
+      logs.push(row.replace(/[\x00-\x1f\x7f]/g, ' '));
+      if (logs.length > 80) logs.shift();
+    }
+  };
+  let renderer, styles;
+  const draw = () => {
+    const width = Math.max(1, Math.min(100, output.columns - 1));
+    const tall = fits();
     const fill = done / total;
-    const bar = '█'.repeat(Math.floor(fill * 18)).padEnd(18, '░');
-    if (renderer) {
-      const tall = fits();
-      const cells = tui.createCells(width, tall ? height + 4 : 1);
-      const accent = styles.style({ fg: '#64e6c6', bold: true });
-      const muted = styles.style({ fg: '#9daec2' });
-      tui.write(cells, 1, 0, label(step), accent);
-      if (tall) {
-        const art = Math.min(54, width - 2);
-        tui.drawShader({ cells, styles, time: 0 }, { x: 1, y: 1, columns: art, rows: height },
-          torusShader(art, height * 2, frame++ / 12, fill));
-        tui.write(cells, 1, height + 2, `${bar}  ${Math.round(fill * 100)}%`, accent);
-        tui.write(cells, 1, height + 3, latest, muted);
-      }
-      output.write(renderer.render(cells));
-    } else {
-      const rows = fits() ? [label(step), ...torus(frame++, fill), bar, latest] : [label(step)];
-      output.write(`\x1b[H\x1b[J${rows.map(row => row.slice(0, width)).join('\r\n')}`);
+    const bar = `${'█'.repeat(Math.floor(fill * 18)).padEnd(18, '░')}  ${Math.round(fill * 100)}%`;
+    const tail = logs.slice(-Math.max(1, Math.min(80, output.rows - (tall ? height + 6 : 3))));
+    const heading = '─ Live log ';
+    const logRows = [heading.padEnd(width, '─'), ...(tail.length ? tail : ['Waiting for output…'])];
+    const rows = tall ? [label(), ...Array(height).fill(''), bar, '', ...logRows] : [label(), ...logRows];
+    const colors = tui?.colorDepthOf(process.env);
+    if (!renderer && ['truecolor', '256'].includes(colors)) {
+      styles = tui.createStyles();
+      renderer = tui.createRenderer(styles, { colors });
     }
+    if (!renderer) {
+      if (tall) rows.splice(1, height, ...torus(frame++, fill));
+      output.write(`\x1b[H\x1b[J${rows.slice(0, output.rows - 1).map(row => row.slice(0, width)).join('\r\n')}`);
+      return;
+    }
+    const cells = tui.createCells(width, Math.max(1, Math.min(output.rows - 1, height + 84)));
+    const accent = styles.style({ fg: '#64e6c6', bold: true });
+    const muted = styles.style({ fg: '#9daec2' });
+    rows.forEach((row, i) => { if (i < cells.rows && row) tui.write(cells, 0, i, row, i <= (tall ? height + 3 : 1) ? accent : muted); });
+    if (tall) {
+      const art = Math.min(54, width);
+      tui.drawShader({ cells, styles, time: 0 }, { x: 0, y: 1, columns: art, rows: height }, torusShader(art, height * 2, frame++ / 12, fill));
+    }
+    output.write(renderer.render(cells));
   };
-  return async (step, action, quiet = false) => {
-    const animated = quiet && animate();
-    let timer;
-    const logs = [];
-    const signals = ['SIGINT', 'SIGTERM'];
-    const restore = () => {
-      clearInterval(timer);
-      for (const signal of signals) process.off(signal, interrupt);
-      output.write(renderer ? '\x1b[0m\x1b[?25h\x1b[?1049l' : '\x1b[?1049l');
-    };
-    const interrupt = signal => {
-      restore();
-      process.kill(process.pid, signal);
-    };
+  let timer;
+  const signals = ['SIGINT', 'SIGTERM'];
+  const restore = () => {
+    clearInterval(timer);
+    for (const signal of signals) process.off(signal, interrupt);
+    if (animated) output.write('\x1b[0m\x1b[?25h\x1b[?1049l');
+  };
+  const interrupt = signal => {
+    restore();
+    process.kill(process.pid, signal);
+  };
+  try {
     if (animated) {
-      renderer?.invalidate();
-      output.write('\x1b[?1049h');
+      output.write('\x1b[?1049h\x1b[?25l');
       for (const signal of signals) process.once(signal, interrupt);
-      draw(step);
-      timer = setInterval(() => draw(step, logs.at(-1)), 100);
-    } else output.write(`${label(step)}\n`);
-    try {
-      const value = await action(line => {
-        if (animated) {
-          logs.push(line);
-          if (logs.length > 30) logs.shift();
-        } else output.write(`${line}\n`);
-      });
-      done++;
-      if (animated && done === total) {
-        clearInterval(timer);
-        draw('Done');
-        await delay(200);
-      }
-      return value;
-    } finally {
-      if (animated) {
-        restore();
-        for (const line of logs) output.write(`${line}\n`);
-      }
-      if (done === total) output.write(`${label('Done')}\n`);
+      timer = setInterval(draw, 100);
     }
-  };
+    const value = await work(async (name, action) => {
+      step = name;
+      if (animated) draw();
+      else output.write(`${label()}\n`);
+      const result = await action(log);
+      done++;
+      return result;
+    });
+    if (done === total) {
+      step = 'Done';
+      if (animated) { draw(); await delay(250); }
+    }
+    restore();
+    if (done === total) output.write(`${label()}\n`);
+    return value;
+  } catch (error) {
+    restore();
+    if (animated && logs.length) output.write(`${logs.join('\n')}\n`);
+    throw error;
+  }
 }

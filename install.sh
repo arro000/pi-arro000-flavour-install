@@ -42,21 +42,13 @@ old_node=/usr/local/lib/pi-arro000/node/bin/node
 if [[ $termux == false && -x $old_node ]] && compatible "$old_node"; then
   exec "$old_node" "$dir/installer.mjs"
 fi
-answer=
-if [[ -t 0 ]]; then
-  if [[ $termux == true ]]; then
-    printf 'Install compatible Node.js and npm via Termux pkg? [y/N] ' >&2
-  else
-    printf 'Install a per-user Node.js runtime via fnm? [y/N] ' >&2
-  fi
-  read -r answer || true
-fi
-[[ $answer =~ ^([yY]|[yY][eE][sS])$ ]] || { echo 'Node.js >=22.19.0 is required.' >&2; exit 1; }
 if [[ $termux == true ]]; then
+  echo 'Installing Node.js and npm via Termux pkg.' >&2
   "$PREFIX/bin/pkg" install -y nodejs npm
   compatible "$PREFIX/bin/node"
   exec "$PREFIX/bin/node" "$dir/installer.mjs"
 fi
+echo 'Installing a per-user Node.js runtime via fnm.' >&2
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 fnm=$(command -v fnm || true)
@@ -72,5 +64,5 @@ export FNM_DIR="$stage/runtime"
 # Resolve Node without starting it so its first launch can recover missing libraries.
 node=$("$fnm" exec --using=lts-latest /bin/sh -c 'command -v node')
 compatible "$node"
-PI_FLAVOUR_NODE_SOURCE=$(dirname "$(dirname "$node")") PI_FLAVOUR_FNM_SOURCE="${fnm#"$stage"/}" \
+PI_FLAVOUR_NODE_SOURCE=$(dirname "$(dirname "$node")") PI_FLAVOUR_FNM_SOURCE="${fnm#"$stage/fnm/"}" \
   "$node" "$dir/installer.mjs" "$stage"

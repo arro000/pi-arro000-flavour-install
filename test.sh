@@ -124,7 +124,7 @@ import { newer } from './manager.mjs';
 import { migrate } from './migration.mjs';
 import { execute, removeInstallation, scratch } from './system.mjs';
 import { setupRtk } from './rtk.mjs';
-import { progress } from './progress.mjs';
+import { withProgress } from './progress.mjs';
 import { torusShader } from './torus.mjs';
 const raster = (time, fill) => {
   const shade = torusShader(54, 26, time, fill);
@@ -136,18 +136,28 @@ assert.notDeepEqual(art, raster(0, 0));
 assert.notDeepEqual(art, raster(1, 1));
 const output = { isTTY: true, rows: 24, columns: 80, text: '', write(text) { this.text += text; } };
 process.env.TERM = 'xterm';
-const step = progress('Test', 2, output);
-await step('First', async () => {}, true);
-await assert.rejects(() => step('Second', async log => { log('child output'); throw new Error('test failure'); }, true), /test failure/);
-assert.match(output.text, /Test \[0\/2\] — First/);
-assert.match(output.text, /Test \[1\/2\] — Second/);
-assert(output.text.endsWith('\x1b[?1049lchild output\n'));
+const enter = '\x1b[?1049h', leave = '\x1b[?1049l';
+await withProgress('Test', 2, async step => {
+  await step('First', async log => { log('first line'); log('second line'); });
+  await step('Second', async log => { log('third line'); });
+}, output);
+assert.equal(output.text.split(enter).length, 2);
+assert.equal(output.text.split(leave).length, 2);
+assert.match(output.text, /Test \[1\/2\] — Second[\s\S]*Live log[^\r]*\r\nfirst line\r\nsecond line/);
+assert.match(output.text, /Live log[^\r]*\r\nfirst line\r\nsecond line\r\nthird line/);
+assert.equal(output.text.split(leave).at(-1), 'Test [2/2] — Done\n');
+output.text = '';
+await assert.rejects(() => withProgress('Test', 1, step => step('Fail', async log => {
+  log('child output');
+  throw new Error('test failure');
+}), output), /test failure/);
+assert(output.text.endsWith(leave + 'child output\n'));
 assert(!output.text.includes('Done'));
 output.text = '';
 output.columns = 20;
-await progress('Small terminal', 1, output)('Apply', async () => {}, true);
+await withProgress('Small terminal', 1, step => step('Apply', async log => log('plain log')), output);
 assert(!output.text.includes('\x1b'));
-assert.match(output.text, /Small terminal \[1\/1\] — Done/);
+assert.match(output.text, /plain log\nSmall terminal \[1\/1\] — Done/);
 assert(newer('0.10.0', '0.2.0'));
 assert(!newer('0.2.0', '0.2.0'));
 assert.throws(() => newer('banana', '0.2.0'));
@@ -232,7 +242,7 @@ bash install.sh > "$work/desktop.log" 2>&1 || { cat "$work/desktop.log"; exit 1;
 [[ ! -e $HOME/sudo-called ]]
 [[ $(readlink "$PI_CODING_AGENT_DIR/bin/pi") == "$HOME/.local/bin/pi" ]]
 [[ $("$HOME/.local/bin/pi" --version) == 9.8.7 ]]
-[[ $("$HOME/.local/bin/pi-flavour-manager" --version) == 0.3.0 ]]
+[[ $("$HOME/.local/bin/pi-flavour-manager" --version) == 0.3.1 ]]
 [[ $(cat "$PI_CODING_AGENT_DIR/settings.json") == '{"theme":"custom"}' ]]
 [[ -f $PI_CODING_AGENT_DIR/flavour-bin/.flavour.json.migrated ]]
 grep -Fq 'pi: PATH currently selects' "$work/desktop.log"
@@ -250,3 +260,41 @@ if FAIL_EXTENSION=1 bash install.sh > "$work/desktop.log" 2>&1; then exit 1; fi
 [[ ! -e $XDG_DATA_HOME/pi-arro000 && ! -L $HOME/.local/bin/pi && ! -L $HOME/.local/bin/pi-flavour-manager ]]
 [[ $(cat "$PI_CODING_AGENT_DIR/settings.json") == '{"theme":"custom"}' ]]
 printf 'Per-user desktop install, legacy migration, failure cleanup and uninstall tests passed.\n'
+
+# fnm may expose Node through a transient directory symlink. Install the real
+# runtime and repair the dangling link left by an older installation.
+mkdir -p "$XDG_DATA_HOME/pi-arro000" "$work/fnm-bin"
+ln -s "$work/gone-fnm-stage" "$XDG_DATA_HOME/pi-arro000/node"
+export TEST_REAL_NODE
+TEST_REAL_NODE=$(command -v node)
+printf '#!/bin/sh\nexit 1\n' > "$work/fnm-bin/node"
+cat > "$work/fnm-bin/fnm" <<'SH'
+#!/bin/sh
+set -eu
+case "$1" in
+  install)
+    mkdir -p "$FNM_DIR/installed/bin"
+    ln -s "$TEST_REAL_NODE" "$FNM_DIR/installed/bin/node"
+    ln -s installed "$FNM_DIR/current"
+    ;;
+  exec) printf '%s\n' "$FNM_DIR/current/bin/node" ;;
+  *) exit 93 ;;
+esac
+SH
+chmod +x "$work/fnm-bin/"{node,fnm}
+if [[ ! -x /usr/local/lib/pi-arro000/node/bin/node ]]; then
+  PATH="$work/fnm-bin:$PATH" bash install.sh </dev/null > "$work/repair.log" 2>&1 || { cat "$work/repair.log"; exit 1; }
+  grep -Fq 'Installing a per-user Node.js runtime via fnm.' "$work/repair.log"
+else
+  # Don't pick up a host runtime on machines that previously installed system-wide.
+  FNM_DIR="$work/node-stage/runtime" "$work/fnm-bin/fnm" install
+  PI_FLAVOUR_NODE_SOURCE="$work/node-stage/runtime/current" node installer.mjs "$work/node-stage" > "$work/repair.log" 2>&1 || { cat "$work/repair.log"; exit 1; }
+  rm -rf -- "$work/node-stage"
+fi
+[[ ! -L $XDG_DATA_HOME/pi-arro000/node ]]
+[[ ! -e $work/gone-fnm-stage ]]
+# A fresh environment has no Node command on PATH, but Pi still works.
+mkdir "$work/minimal-bin"
+ln -s "$(command -v dirname)" "$work/minimal-bin/dirname"
+[[ $(PATH="$work/minimal-bin" "$HOME/.local/bin/pi" --version) == 9.8.7 ]]
+printf 'Dangling Node runtime recovery test passed.\n'

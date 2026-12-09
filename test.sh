@@ -17,34 +17,17 @@ if [[ $(uname -s) == Linux ]]; then
   cat > "$work/libatomic-bin/node" <<'MOCK'
 #!/bin/sh
 case "$1" in
--e)
-  if [ ! -f "$HOME/libatomic-installed" ]; then
-    echo 'node: error while loading shared libraries: libatomic.so.1: cannot open shared object file: No such file or directory' >&2
-    exit 127
-  fi ;;
+-e) echo 'node: error while loading shared libraries: libatomic.so.1: cannot open shared object file: No such file or directory' >&2; exit 127 ;;
 */installer.mjs) echo 'installer started' ;;
 *) exit 95 ;;
 esac
 MOCK
-  cat > "$work/libatomic-bin/sudo" <<'MOCK'
-#!/bin/sh
-printf '%s\n' "$*" >> "$HOME/sudo-actions"
-[ "${FAIL_SUDO:-}" != 1 ] || exit 1
-case "$*" in
-'apt-get update') ;;
-'apt-get install -y libatomic1') touch "$HOME/libatomic-installed" ;;
-*) exit 96 ;;
-esac
-MOCK
-  ln -s sudo "$work/libatomic-bin/apt-get"
+  printf '#!/bin/sh\ntouch "$HOME/sudo-called"; exit 96\n' > "$work/libatomic-bin/sudo"
   chmod +x "$work/libatomic-bin/node" "$work/libatomic-bin/sudo"
-  if FAIL_SUDO=1 PREFIX= PATH="$work/libatomic-bin:$PATH" bash install.sh > "$work/log" 2>&1; then exit 1; fi
+  if PREFIX= PATH="$work/libatomic-bin:$PATH" bash install.sh > "$work/log" 2>&1; then exit 1; fi
   grep -Fq 'Install libatomic1 (Debian/Ubuntu)' "$work/log"
   ! grep -Fq 'installer started' "$work/log"
-  : > "$HOME/sudo-actions"
-  PREFIX= PATH="$work/libatomic-bin:$PATH" bash install.sh > "$work/log" 2>&1
-  grep -Fxq 'installer started' "$work/log"
-  [[ $(cat "$HOME/sudo-actions") == $'apt-get update\napt-get install -y libatomic1' ]]
+  [[ ! -e $HOME/sudo-called ]]
 fi
 root="$PREFIX/lib/pi-arro000"
 cat > "$work/npm-mock.mjs" <<'JS'
@@ -63,6 +46,7 @@ if (process.argv[1]?.endsWith('/npm-cli.js') || process.argv[1]?.endsWith('/bin/
   writeFileSync(cli, `const fs = require('node:fs');
     if (process.argv[2] === '--version') console.log('9.8.7');
     else {
+      if (process.env.FAIL_EXTENSION) process.exit(92);
       if (process.argv[4] !== '--no-approve') process.exit(91);
       fs.appendFileSync(process.env.HOME + '/packages', process.argv.slice(2, 4).join(' ') + '\\n');
     }`);
@@ -87,7 +71,7 @@ mkdir "$work/other-bin"
 printf '#!/bin/sh\necho custom-pi\n' > "$work/other-bin/pi"
 chmod +x "$work/other-bin/pi"
 PATH="$work/other-bin:$PATH" NODE_OPTIONS="--import=$work/npm-mock.mjs" bash install.sh > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
-grep -Fq "Pi on PATH is $work/other-bin/pi. Left it untouched" "$work/log"
+grep -Fq "pi: PATH currently selects $work/other-bin/pi" "$work/log"
 [[ $("$work/other-bin/pi") == custom-pi ]]
 [[ $(pi-flavour-manager --version) == $(node -p 'require("./package.json").version') ]]
 [[ $(readlink "$user_bin/pi") == "$PREFIX/bin/pi" ]]
@@ -138,7 +122,7 @@ import { join } from 'node:path';
 import { applyPreset, removePreset } from './presets.mjs';
 import { newer } from './manager.mjs';
 import { migrate } from './migration.mjs';
-import { execute, removeSystem, scratch } from './system.mjs';
+import { execute, removeInstallation, scratch } from './system.mjs';
 import { setupRtk } from './rtk.mjs';
 import { progress } from './progress.mjs';
 import { torusShader } from './torus.mjs';
@@ -218,7 +202,7 @@ if (['linux', 'darwin'].includes(process.platform) && ['x64', 'arm64'].includes(
     assert(!await setupRtk(stage, false, run, () => {}));
   });
 }
-await removeSystem(['pi', 'launchers', 'manager']);
+await removeInstallation(['pi', 'launchers', 'manager']);
 assert(!existsSync(join(process.env.PREFIX, 'bin/pi')));
 assert(existsSync(join(process.env.PREFIX, 'bin/rtk')));
 assert(existsSync(join(process.env.PREFIX, 'bin/node')));
@@ -226,3 +210,43 @@ JS
 cmp "$work/original-pi" "$user_bin/pi"
 [[ ! -L $user_bin/pi && ! -e $user_bin/pi.before-flavour ]]
 printf 'Installer, presets and migration tests passed.\n'
+
+# Desktop/SBX: no privileges, including when a system copy has precedence.
+export HOME="$work/desktop" XDG_DATA_HOME="$work/desktop data" PI_CODING_AGENT_DIR="$work/desktop/.pi/agent"
+mkdir -p "$HOME/.local/bin" "$PI_CODING_AGENT_DIR/bin" "$work/blocked"
+printf '#!/bin/sh\ntouch "$HOME/sudo-called"; exit 97\n' > "$work/blocked/sudo"
+chmod +x "$work/blocked/sudo"
+export PATH="$work/other-bin:$PI_CODING_AGENT_DIR/bin:$HOME/.local/bin:$work/blocked:$PATH"
+export PREFIX=
+export NODE_OPTIONS="--import=$work/npm-mock.mjs"
+# Upgrade an existing 0.2.x bridge without replacing its recovery copy.
+cp "$work/original-pi" "$PI_CODING_AGENT_DIR/bin/pi.before-flavour"
+ln -s /usr/local/bin/pi "$PI_CODING_AGENT_DIR/bin/pi"
+# Also cover the tracked pre-0.2.x PATH launcher.
+mkdir "$PI_CODING_AGENT_DIR/flavour-bin"
+ln -s "$PI_CODING_AGENT_DIR/flavour-bin/pi" "$HOME/.local/bin/pi"
+printf '#!/bin/sh\nexit 99\n' > "$PI_CODING_AGENT_DIR/flavour-bin/pi"
+printf '{"packages":["npm:pi-open-tui"]}\n' > "$PI_CODING_AGENT_DIR/flavour-bin/.flavour.json"
+printf '{"theme":"custom"}\n' > "$PI_CODING_AGENT_DIR/settings.json"
+bash install.sh > "$work/desktop.log" 2>&1 || { cat "$work/desktop.log"; exit 1; }
+[[ ! -e $HOME/sudo-called ]]
+[[ $(readlink "$PI_CODING_AGENT_DIR/bin/pi") == "$HOME/.local/bin/pi" ]]
+[[ $("$HOME/.local/bin/pi" --version) == 9.8.7 ]]
+[[ $("$HOME/.local/bin/pi-flavour-manager" --version) == 0.3.0 ]]
+[[ $(cat "$PI_CODING_AGENT_DIR/settings.json") == '{"theme":"custom"}' ]]
+[[ -f $PI_CODING_AGENT_DIR/flavour-bin/.flavour.json.migrated ]]
+grep -Fq 'pi: PATH currently selects' "$work/desktop.log"
+node --input-type=module -e "import { removeInstallation } from './system.mjs'; await removeInstallation(['pi', 'manager', 'launchers']);"
+[[ ! -e $XDG_DATA_HOME/pi-arro000 && ! -L $HOME/.local/bin/pi && ! -L $HOME/.local/bin/pi-flavour-manager ]]
+cmp "$work/original-pi" "$PI_CODING_AGENT_DIR/bin/pi"
+# A conflicting custom launcher is rejected before creating an installation.
+cp "$work/other-bin/pi" "$HOME/.local/bin/pi"
+if bash install.sh > "$work/desktop.log" 2>&1; then exit 1; fi
+grep -Fq "Not replacing existing $HOME/.local/bin/pi" "$work/desktop.log"
+[[ ! -e $XDG_DATA_HOME/pi-arro000 && ! -e $HOME/sudo-called ]]
+cmp "$work/other-bin/pi" "$HOME/.local/bin/pi"
+rm "$HOME/.local/bin/pi"
+if FAIL_EXTENSION=1 bash install.sh > "$work/desktop.log" 2>&1; then exit 1; fi
+[[ ! -e $XDG_DATA_HOME/pi-arro000 && ! -L $HOME/.local/bin/pi && ! -L $HOME/.local/bin/pi-flavour-manager ]]
+[[ $(cat "$PI_CODING_AGENT_DIR/settings.json") == '{"theme":"custom"}' ]]
+printf 'Per-user desktop install, legacy migration, failure cleanup and uninstall tests passed.\n'

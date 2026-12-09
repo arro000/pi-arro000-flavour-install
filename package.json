@@ -1,6 +1,6 @@
 {
   "name": "pi-arro000-flavour-install",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "Installer for arro000’s Pi setup",
   "license": "MIT",
   "repository": "github:arro000/pi-arro000-flavour-install",

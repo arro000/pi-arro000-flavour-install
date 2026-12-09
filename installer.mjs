@@ -2,7 +2,7 @@ import { resolve, sep } from 'node:path';
 import { bootstrap } from './manager.mjs';
 
 try {
-  if (process.getuid?.() === 0) throw new Error('Run the installer as a regular user; it requests elevation only to publish system files.');
+  if (process.getuid?.() === 0) throw new Error('Run the installer as a regular user.');
   const stage = process.argv[2] && resolve(process.argv[2]);
   const node = process.env.PI_FLAVOUR_NODE_SOURCE;
   const fnm = process.env.PI_FLAVOUR_FNM_SOURCE === 'fnm' && stage ? resolve(stage, 'fnm') : undefined;

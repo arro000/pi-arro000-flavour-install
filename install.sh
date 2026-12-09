@@ -15,43 +15,44 @@ while [[ -L $entry ]]; do
   if [[ $target == /* ]]; then entry=$target; else entry=$(dirname "$entry")/$target; fi
 done
 dir=$(cd -- "$(dirname -- "$entry")" && pwd -P)
-root=/usr/local/lib/pi-arro000
+data_home=${XDG_DATA_HOME:-}
+[[ $data_home == /* ]] || data_home=$HOME/.local/share
+root=$data_home/pi-arro000
+termux=false
 if [[ -n ${PREFIX:-} && -x $PREFIX/bin/pkg && -x $PREFIX/bin/termux-info ]]; then
+  termux=true
   root=$PREFIX/lib/pi-arro000
 fi
 node_probe='const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||a===22&&b>=19?0:1)'
 compatible() {
   local error
   if error=$("$1" -e "$node_probe" 2>&1); then return 0; fi
-  [[ $(uname -s) == Linux && $root == /usr/local/lib/pi-arro000 && $error == *'libatomic.so.1: cannot open shared object file'* ]] || {
+  [[ $(uname -s) == Linux && $termux == false && $error == *'libatomic.so.1: cannot open shared object file'* ]] || {
     if [[ -n $error ]]; then printf '%s\n' "$error" >&2; fi
     return 1
   }
   printf '%s\n' "$error" >&2
-  if command -v sudo >/dev/null && command -v apt-get >/dev/null; then
-    echo 'Node.js requires libatomic.so.1. Installing libatomic1 inside this environment.' >&2
-    if sudo apt-get update && sudo apt-get install -y libatomic1; then
-      "$1" -e "$node_probe"
-      return
-    fi
-  fi
-  echo 'Install libatomic1 (Debian/Ubuntu) or libatomic (Fedora) inside this environment and retry. If sudo is unavailable, ask the sandbox administrator.' >&2
+  echo 'Install libatomic1 (Debian/Ubuntu) or libatomic (Fedora) inside this environment and retry. If needed, ask the sandbox administrator.' >&2
   exit 1
 }
 node=$(command -v node || true)
 [[ -n $node ]] && compatible "$node" && exec "$node" "$dir/installer.mjs"
 [[ -x $root/node/bin/node ]] && compatible "$root/node/bin/node" && exec "$root/node/bin/node" "$dir/installer.mjs"
+old_node=/usr/local/lib/pi-arro000/node/bin/node
+if [[ $termux == false && -x $old_node ]] && compatible "$old_node"; then
+  exec "$old_node" "$dir/installer.mjs"
+fi
 answer=
 if [[ -t 0 ]]; then
-  if [[ $root != /usr/local/lib/pi-arro000 ]]; then
+  if [[ $termux == true ]]; then
     printf 'Install compatible Node.js and npm via Termux pkg? [y/N] ' >&2
   else
-    printf 'Install a shared Node.js runtime via fnm? [y/N] ' >&2
+    printf 'Install a per-user Node.js runtime via fnm? [y/N] ' >&2
   fi
   read -r answer || true
 fi
 [[ $answer =~ ^([yY]|[yY][eE][sS])$ ]] || { echo 'Node.js >=22.19.0 is required.' >&2; exit 1; }
-if [[ $root != /usr/local/lib/pi-arro000 ]]; then
+if [[ $termux == true ]]; then
   "$PREFIX/bin/pkg" install -y nodejs npm
   compatible "$PREFIX/bin/node"
   exec "$PREFIX/bin/node" "$dir/installer.mjs"

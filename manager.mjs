@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { copyFile, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, realpath, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import { migrate } from './migration.mjs';
 import { applyPreset, json, removePreset, saveJson } from './presets.mjs';
 import { setupRtk } from './rtk.mjs';
-import { bin, checkLaunchers, exe, execute, fnmDir, installedPi, installLaunchers, npmCli, onPath, publish, removeSystem, root,
+import { bin, checkLaunchers, exe, execute, fnmDir, installedPi, installLaunchers, npmCli, onPath, previousNodeDir, previousRoot, publish, removeInstallation, reportLaunchers, root,
   rtkDir, scratch, termux, windows } from './system.mjs';
 
 const bundled = async file => JSON.parse(await readFile(new URL(file, import.meta.url), 'utf8'));
@@ -160,37 +160,55 @@ export async function bootstrap({ node, fnm } = {}) {
   const installed = await json(join(root, 'manager', 'installation.json'));
   if (installed && (installed.schema !== schema || newer(installed.version, version))) throw new Error('Refusing to overwrite an incompatible or newer installation.');
   const [tracked, save] = await state();
-  await checkLaunchers();
-  if (fnm) await publish(fnm, 'fnm');
-  if (node) await publish(node, 'node');
-  const step = await scratch(async stage => {
-    for (const file of metadata.files) await copyFile(new URL(file, import.meta.url), join(stage, file));
-    if (Number(process.versions.node.split('.')[0]) >= 24) {
-      try {
-        await run(process.execPath, [npmCli(), 'install', '--prefix', stage, '--engine-strict', '--ignore-scripts', '--no-fund', '--no-audit', '--no-save', '--no-package-lock', 'tui@0.4.1'], true);
-        await loadTui(pathToFileURL(join(stage, 'package.json')));
-      } catch {
-        console.warn('Vercel TUI is unavailable; using the basic terminal UI.');
-      }
+  await checkLaunchers(agent);
+  const previous = !termux && existsSync(join(previousRoot, 'manager', 'installation.json'));
+  if (previous && !node) {
+    const previousNode = join(previousNodeDir, exe('node'));
+    if (existsSync(previousNode) && await realpath(process.execPath) === await realpath(previousNode)) {
+      node = join(previousRoot, 'node');
     }
-    const step = progress('Install flavour', 5);
-    await step('Check RTK', tools);
-    refreshPath();
-    await installPi(step);
-    await copyFile(new URL('package.json', import.meta.url), join(stage, 'package.json'));
-    await writeFile(join(stage, 'installation.json'), JSON.stringify({ schema, version }));
-    await publish(stage, 'manager');
-    return step;
-  });
-  await step('Set up launchers', installLaunchers);
-  await step('Set up user extensions', async log => {
-    if (installed) await updateExtensions(log);
-    await extensions(tracked, save, true);
-  });
+  }
+  const fresh = !existsSync(root);
+  try {
+    if (fnm) await publish(fnm, 'fnm');
+    if (node) await publish(node, 'node');
+    const step = await scratch(async stage => {
+      for (const file of metadata.files) await copyFile(new URL(file, import.meta.url), join(stage, file));
+      if (Number(process.versions.node.split('.')[0]) >= 24) {
+        try {
+          await run(process.execPath, [npmCli(), 'install', '--prefix', stage, '--engine-strict', '--ignore-scripts', '--no-fund', '--no-audit', '--no-save', '--no-package-lock', 'tui@0.4.1'], true);
+          await loadTui(pathToFileURL(join(stage, 'package.json')));
+        } catch {
+          console.warn('Vercel TUI is unavailable; using the basic terminal UI.');
+        }
+      }
+      const step = progress('Install flavour', 5);
+      await step('Check RTK', tools);
+      refreshPath();
+      await installPi(step);
+      await copyFile(new URL('package.json', import.meta.url), join(stage, 'package.json'));
+      await writeFile(join(stage, 'installation.json'), JSON.stringify({ schema, version }));
+      await publish(stage, 'manager');
+      return step;
+    });
+    await step('Set up user extensions', async log => {
+      if (installed) await updateExtensions(log);
+      await extensions(tracked, save, true);
+    });
+    await step('Set up launchers', () => installLaunchers(agent));
+  } catch (error) {
+    if (fresh && existsSync(root)) {
+      await removeInstallation(['pi', 'manager', windows ? 'bin' : 'launchers', 'rtk', 'fnm', 'node'])
+        .catch(cleanup => console.warn(`Could not clean the incomplete installation: ${cleanup.message}`));
+    }
+    throw error;
+  }
   if (await confirm('Apply the optional Pi, Open TUI and RTK presets?')) await presets(tracked, save, true);
   await save();
-  if (existsSync(legacy) && await confirm('Migrate the tracked legacy installation?')) await legacyMigration(tracked, save);
-  console.log(`Pi Flavour ${version} installed. Open a new shell and run pi or pi-flavour-manager.`);
+  if (existsSync(legacy)) await legacyMigration(tracked, save);
+  console.log(`Pi Flavour ${version} installed for this user in ${root}.`);
+  if (previous) console.log(`The previous system installation at ${previousRoot} was left untouched.`);
+  await reportLaunchers();
 }
 
 const repo = 'arro000/pi-arro000-flavour-install';
@@ -228,18 +246,19 @@ export async function update(tracked, save) {
   await step('Check RTK', tools);
   refreshPath();
   await installPi(step);
-  await step('Refresh launchers', installLaunchers);
+  await step('Refresh launchers', () => installLaunchers(agent));
   await step('Update user extensions', async log => {
     await updateExtensions(log);
     await extensions(tracked, save, false, log);
   }, true);
+  await reportLaunchers();
 }
 
 async function uninstall(tracked, save) {
-  if (!await confirm('Remove system-wide Pi and the manager for all users, and tracked extensions for this user?')) return false;
+  if (!await confirm('Remove Pi Flavour and tracked extensions for this user?')) return false;
   if (await confirm('Also remove the presets applied for this user?')) await presets(tracked, save, false);
   const names = ['pi', windows ? 'bin' : 'launchers', 'manager'];
-  for (const [name, label] of [['rtk', 'RTK'], ['fnm', 'fnm'], ['node', 'the shared Node.js runtime and npm']]) {
+  for (const [name, label] of [['rtk', 'RTK'], ['fnm', 'fnm'], ['node', 'the local Node.js runtime and npm']]) {
     if (existsSync(join(root, name)) && await confirm(`Also remove ${label} installed by this flavour?`)) names.push(name);
   }
   const step = progress('Uninstall', 2);
@@ -257,7 +276,7 @@ async function uninstall(tracked, save) {
       await save();
     }
   }, true);
-  await step('Remove system files', () => removeSystem(names));
+  await step('Remove local files', () => removeInstallation(names));
   console.log('Removed. Sessions, credentials, and untracked components were kept.');
   return true;
 }

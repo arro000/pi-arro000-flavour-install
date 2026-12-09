@@ -4,8 +4,8 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { stripVTControlCharacters } from 'node:util';
-import { progress } from './progress.mjs';
-import { fileURLToPath } from 'node:url';
+import { loadTui, progress } from './progress.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { migrate } from './migration.mjs';
 import { applyPreset, json, removePreset, saveJson } from './presets.mjs';
@@ -163,15 +163,24 @@ export async function bootstrap({ node, fnm } = {}) {
   await checkLaunchers();
   if (fnm) await publish(fnm, 'fnm');
   if (node) await publish(node, 'node');
-  const step = progress('Install flavour', 5);
-  await step('Check RTK', tools);
-  refreshPath();
-  await installPi(step);
-  await scratch(async stage => {
+  const step = await scratch(async stage => {
     for (const file of metadata.files) await copyFile(new URL(file, import.meta.url), join(stage, file));
+    if (Number(process.versions.node.split('.')[0]) >= 24) {
+      try {
+        await run(process.execPath, [npmCli(), 'install', '--prefix', stage, '--engine-strict', '--ignore-scripts', '--no-fund', '--no-audit', '--no-save', '--no-package-lock', 'tui@0.4.1'], true);
+        await loadTui(pathToFileURL(join(stage, 'package.json')));
+      } catch {
+        console.warn('Vercel TUI is unavailable; using the basic terminal UI.');
+      }
+    }
+    const step = progress('Install flavour', 5);
+    await step('Check RTK', tools);
+    refreshPath();
+    await installPi(step);
     await copyFile(new URL('package.json', import.meta.url), join(stage, 'package.json'));
     await writeFile(join(stage, 'installation.json'), JSON.stringify({ schema, version }));
     await publish(stage, 'manager');
+    return step;
   });
   await step('Set up launchers', installLaunchers);
   await step('Set up user extensions', async log => {
@@ -181,7 +190,7 @@ export async function bootstrap({ node, fnm } = {}) {
   if (await confirm('Apply the optional Pi, Open TUI and RTK presets?')) await presets(tracked, save, true);
   await save();
   if (existsSync(legacy) && await confirm('Migrate the tracked legacy installation?')) await legacyMigration(tracked, save);
-  console.log(`Pi flavour ${version} installed. Open a new shell and run pi or pi-flavour-manager.`);
+  console.log(`Pi Flavour ${version} installed. Open a new shell and run pi or pi-flavour-manager.`);
 }
 
 const repo = 'arro000/pi-arro000-flavour-install';
@@ -260,8 +269,14 @@ async function menu() {
   const actions = [() => update(tracked, save), () => presets(tracked, save, true), () => presets(tracked, save, false),
     async () => { if (await confirm('Import tracked extensions and disable legacy launchers?')) await legacyMigration(tracked, save); },
     () => uninstall(tracked, save)];
+  const message = `Pi Flavour ${version}`;
+  const items = ['Update', 'Apply presets', 'Remove presets', 'Migrate legacy installation', 'Uninstall', 'Exit']
+    .map((label, index) => ({ label, value: String((index + 1) % 6) }));
+  const tui = await loadTui();
   while (true) {
-    const choice = (await ask(`\nPi flavour ${version}\n1. Update\n2. Apply presets\n3. Remove presets\n4. Migrate legacy installation\n5. Uninstall\n0. Exit\n> `)).trim();
+    const rich = tui && process.env.TERM !== 'dumb' && process.stderr.columns >= 36 && process.stderr.rows >= 10;
+    const choice = rich ? await tui.select({ message, items, output: process.stderr })
+      : (await ask(`\n${message}\n${items.map(({ value, label }) => `${value}. ${label}`).join('\n')}\n> `)).trim();
     if (!choice || choice === '0') return;
     const action = /^[1-5]$/.test(choice) && actions[Number(choice) - 1];
     try { if (action && await action()) return; }

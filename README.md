@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>Pi arro000 flavour</h1>
+  <h1>Pi Flavour</h1>
   <p><strong>Install Pi with arro000’s extensions, theme and settings.</strong></p>
 
   [![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Termux-66D9EF?style=flat-square)](#requirements)
@@ -83,12 +83,12 @@ pi-flavour-manager
 3. **Migrate legacy installation** checks the new Pi first, imports the prior extension tracking, and disables the old flavour’s launchers, symlinks and PATH entries. It keeps old binaries and config; legacy launcher files are renamed to `.legacy`. Open a new shell after migration.
 4. **Uninstall** removes the system Pi and manager for all users, and tracked extensions for the current user. It asks separately about presets and about each flavour-installed shared tool (RTK, fnm and the fallback Node runtime). External tools and Termux packages are kept.
 
-The manager shows progress by completed steps, with a rotating ASCII torus during non-interactive work on sufficiently large terminals. Prompts stay in the normal terminal, and small terminals show plain text progress.
+On Node.js 24 or newer, the manager uses [Vercel Labs TUI](https://github.com/vercel-labs/tui) for its arrow-key menu and a color torus on terminals with 256 colors or more. Smaller terminals fall back to plain text, and Node.js 22 can still use the numbered menu and ASCII progress.
 
 Start Pi with `pi`, then use `/login` to connect a provider and `/model` to select an available model. Close Pi before updating or uninstalling. Pi extensions can execute code under your user account; review the package list before installing. There is no global rollback if a later step fails. Other users need their own compatible Node on PATH when no shared runtime was installed.
 
 ## Development
 
-Run `bash test.sh` for the offline installer checks. The [Pages source](site/) reuses the terminal renderer and package list. To deploy, select **GitHub Actions** under **Settings → Pages** and run the [Pages workflow](.github/workflows/pages.yml).
+Run `bash test.sh` for the offline installer checks. The [Pages source](site/) shares the torus shader and package list with the installer. To deploy, select **GitHub Actions** under **Settings → Pages** and run the [Pages workflow](.github/workflows/pages.yml).
 
 [MIT](LICENSE) · Pi and its extensions retain their own licenses.

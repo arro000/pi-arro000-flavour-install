@@ -57,6 +57,7 @@ if (process.argv[1]?.endsWith('/npm-cli.js') || process.argv[1]?.endsWith('/bin/
   assert.equal(flag, '--prefix');
   assert(rest.includes('--ignore-scripts'));
   assert(rest.includes('--engine-strict'));
+  if (rest.at(-1) === 'tui@0.4.1') process.exit(0);
   const cli = join(stage, 'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js');
   mkdirSync(dirname(cli), { recursive: true });
   writeFileSync(cli, `const fs = require('node:fs');
@@ -140,6 +141,15 @@ import { migrate } from './migration.mjs';
 import { execute, removeSystem, scratch } from './system.mjs';
 import { setupRtk } from './rtk.mjs';
 import { progress } from './progress.mjs';
+import { torusShader } from './torus.mjs';
+const raster = (time, fill) => {
+  const shade = torusShader(54, 26, time, fill);
+  return Array.from({ length: 54 * 26 }, (_, i) => shade(i % 54, Math.floor(i / 54)));
+};
+const art = raster(0, 1);
+assert(Math.max(...art.map(color => color >>> 8 & 255)) > 130);
+assert.notDeepEqual(art, raster(0, 0));
+assert.notDeepEqual(art, raster(1, 1));
 const output = { isTTY: true, rows: 24, columns: 80, text: '', write(text) { this.text += text; } };
 process.env.TERM = 'xterm';
 const step = progress('Test', 2, output);

@@ -1,23 +1,37 @@
-import { torus } from './torus.mjs';
+import { torusShader } from './torus.mjs';
 
 const screen = document.querySelector('#torus');
 const button = document.querySelector('#motion');
-const preference = matchMedia('(prefers-reduced-motion: reduce)');
-let timer, frame = 0;
-function draw() {
-  screen.textContent = torus(frame, (1 - Math.cos(frame++ / 15)) / 2).join('\n');
+const context = screen.getContext('2d');
+if (context) {
+  const preference = matchMedia('(prefers-reduced-motion: reduce)');
+  const { width, height } = screen;
+  const frame = context.createImageData(width, height);
+  let timer, time = 0;
+  const draw = () => {
+    const shade = torusShader(width, height, time);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const color = shade(x, y);
+      const i = (y * width + x) * 4;
+      frame.data[i] = color >>> 16;
+      frame.data[i + 1] = (color >>> 8) & 255;
+      frame.data[i + 2] = color & 255;
+      frame.data[i + 3] = 255;
+    }
+    context.putImageData(frame, 0, 0);
+  };
+  function animate(enabled) {
+    clearInterval(timer);
+    timer = enabled ? setInterval(() => { if (!document.hidden) { time += 0.06; draw(); } }, 60) : undefined;
+    button.textContent = enabled ? 'Pause' : 'Play';
+    button.setAttribute('aria-label', `${button.textContent} torus animation`);
+  }
+  button.hidden = false;
+  button.addEventListener('click', () => animate(!timer));
+  preference.addEventListener('change', () => animate(!preference.matches));
+  draw();
+  animate(!preference.matches);
 }
-function animate(enabled) {
-  clearInterval(timer);
-  timer = enabled ? setInterval(draw, 80) : undefined;
-  if (!enabled && frame === 0) screen.textContent = torus(7, 1).join('\n');
-  button.textContent = enabled ? 'Pause animation' : 'Play animation';
-}
-button.hidden = false;
-button.addEventListener('click', () => animate(!timer));
-preference.addEventListener('change', () => animate(!preference.matches));
-if (!preference.matches) draw();
-animate(!preference.matches);
 
 for (const code of document.querySelectorAll('.guide pre > code')) {
   const copy = document.createElement('button');

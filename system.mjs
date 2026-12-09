@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync } from 'node:fs';
-import { lstat, mkdtemp, readlink, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { link, lstat, mkdtemp, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 
 export const windows = process.platform === 'win32';
@@ -111,6 +111,39 @@ export async function checkLaunchers() {
   }
 }
 
+const userPi = join(homedir(), '.pi', 'agent', 'bin', 'pi');
+const originalPi = `${userPi}.before-flavour`;
+const sharedPi = join(bin, 'pi');
+const linkTarget = path => readlink(path).catch(error => {
+  if (!['ENOENT', 'EINVAL'].includes(error.code)) throw error;
+});
+
+export async function reconcileUserPi() {
+  if (windows) return;
+  try {
+    const info = await lstat(userPi).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    if (info?.isFile() && info.uid === process.getuid() && info.size < 8192) {
+      const script = await readFile(userPi, 'utf8');
+      if (script.includes('pi_current_file=$pi_agent_dir/install/current-version\n') &&
+          script.includes('exec "$pi_release_bin" "$@"\n')) {
+        const stage = await mkdtemp(join(dirname(userPi), '.flavour-'));
+        try {
+          await symlink(sharedPi, join(stage, 'pi'));
+          await link(userPi, originalPi);
+          await rename(join(stage, 'pi'), userPi);
+          console.log(`Redirected ${userPi} to ${sharedPi}; original kept at ${originalPi}.`);
+        } finally { await rm(stage, { recursive: true, force: true }); }
+      }
+    }
+  } catch (error) {
+    console.warn(`Could not redirect ${userPi}: ${error.message}`);
+  }
+  const first = onPath('pi');
+  if (first && first !== sharedPi && await linkTarget(first) !== sharedPi) {
+    console.warn(`Pi on PATH is ${first}. Left it untouched; run ${sharedPi} or put ${bin} ahead of it in your shell PATH.`);
+  }
+}
+
 export async function installLaunchers() {
   await checkLaunchers();
   const links = commandLinks();
@@ -129,6 +162,7 @@ export async function installLaunchers() {
     if (!existsSync(target)) continue;
     privileged('mkdir -p "$3"; if [ ! -e "$2" ] && [ ! -L "$2" ]; then ln -s -- "$1" "$2"; fi', [target, join(bin, name), bin]);
   }
+  await reconcileUserPi();
 }
 
 export async function removeSystem(names) {
@@ -146,6 +180,9 @@ export async function removeSystem(names) {
       if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
     }; ${deferred ? `Start-Process -FilePath ${ps(powershell)} -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${encoded}'` : ''}`);
   } else {
+    if (names.includes('launchers') && await linkTarget(userPi) === sharedPi && existsSync(originalPi)) {
+      await rename(originalPi, userPi);
+    }
     for (const [name, target] of Object.entries(commandLinks())) {
       if (!names.includes(target.slice(root.length + 1).split('/')[0])) continue;
       privileged('if [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; then rm -- "$1"; fi', [join(bin, name), target]);

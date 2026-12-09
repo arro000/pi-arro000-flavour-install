@@ -71,9 +71,30 @@ if (process.argv[1]?.endsWith('/installer.mjs')) {
   globalThis.fetch = () => { throw new Error('Unexpected network request'); };
 }
 JS
-NODE_OPTIONS="--import=$work/npm-mock.mjs" bash install.sh > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
-[[ $(pi-flavour-manager --version) == 0.2.2 ]]
+user_bin="$HOME/.pi/agent/bin"
+mkdir -p "$user_bin"
+cat > "$user_bin/pi" <<'SH'
+#!/bin/sh
+pi_current_file=$pi_agent_dir/install/current-version
+pi_release_bin=/bin/false
+exec "$pi_release_bin" "$@"
+SH
+chmod +x "$user_bin/pi"
+cp "$user_bin/pi" "$work/original-pi"
+export PATH="$user_bin:$PATH"
+mkdir "$work/other-bin"
+printf '#!/bin/sh\necho custom-pi\n' > "$work/other-bin/pi"
+chmod +x "$work/other-bin/pi"
+PATH="$work/other-bin:$PATH" NODE_OPTIONS="--import=$work/npm-mock.mjs" bash install.sh > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
+grep -Fq "Pi on PATH is $work/other-bin/pi. Left it untouched" "$work/log"
+[[ $("$work/other-bin/pi") == custom-pi ]]
+[[ $(pi-flavour-manager --version) == $(node -p 'require("./package.json").version') ]]
+[[ $(readlink "$user_bin/pi") == "$PREFIX/bin/pi" ]]
+cmp "$work/original-pi" "$user_bin/pi.before-flavour"
 [[ $(pi --version) == 9.8.7 ]]
+if command -v fish >/dev/null; then
+  fish --no-config -c 'test (pi --version) = 9.8.7'
+fi
 [[ $(wc -l < "$HOME/packages") -eq 20 ]]
 [[ ! -e $root/node && ! -e $root/fnm && ! -e $root/rtk && ! -e $HOME/.bashrc ]]
 [[ ! -e $PI_CODING_AGENT_DIR/open-tui.json ]]
@@ -192,4 +213,6 @@ assert(!existsSync(join(process.env.PREFIX, 'bin/pi')));
 assert(existsSync(join(process.env.PREFIX, 'bin/rtk')));
 assert(existsSync(join(process.env.PREFIX, 'bin/node')));
 JS
+cmp "$work/original-pi" "$user_bin/pi"
+[[ ! -L $user_bin/pi && ! -e $user_bin/pi.before-flavour ]]
 printf 'Installer, presets and migration tests passed.\n'

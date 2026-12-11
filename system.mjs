@@ -43,7 +43,7 @@ export async function nativePi(configDir) {
     if ([path, actual].some(candidate => {
       const rel = relative(base, candidate);
       return rel && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
-    })) throw new Error(`PATH selects an old Pi Flavour launcher (${path}). See “Switch from an older Pi Flavour” in the README before continuing.`);
+    })) throw new Error(`PATH selects an old Pi Flavour launcher (${path}). Put a regular Pi installation first on PATH and retry.`);
   }
   return path;
 }

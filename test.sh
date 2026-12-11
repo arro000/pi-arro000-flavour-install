@@ -30,6 +30,28 @@ printf 'npm install\n' >> "$HOME/npm-log"
 SH
 chmod +x "$work/bin/npm"
 
+# The no-Node bootstrap rejects a corrupt download before publishing Node.
+if [[ $(uname -s) =~ ^(Linux|Darwin)$ && $(uname -m) =~ ^(x86_64|aarch64|arm64)$ ]]; then
+  mkdir "$work/bootstrap-bin"
+  printf '#!/bin/sh\nexit 1\n' > "$work/bootstrap-bin/node"
+  cp "$work/bin/npm" "$work/bootstrap-bin/npm"
+  cat > "$work/bootstrap-bin/curl" <<'SH'
+#!/bin/bash
+set -eu
+case $2 in
+  https://nodejs.org/dist/*/node-*.tar.gz) printf 'corrupt archive\n' > "$4" ;;
+  https://nodejs.org/dist/*/SHASUMS256.txt)
+    files=("${4%/*}"/node-*.tar.gz)
+    printf '%064d  %s\n' 0 "${files[0]##*/}" > "$4" ;;
+  *) exit 99 ;;
+esac
+SH
+  chmod +x "$work/bootstrap-bin/"{node,curl}
+  if PATH="$work/bootstrap-bin:$PATH" bash install.sh > "$work/log" 2>&1; then exit 1; fi
+  grep -Fq 'FAILED' "$work/log"
+  [[ ! -e $HOME/.local && ! -e $HOME/npm-log ]]
+fi
+
 # Root must not use a normal user's HOME (UID mapping can prevent chown in user namespaces).
 mkdir "$work/foreign-home"
 if [[ $EUID == 0 ]] && chown 65534 "$work/foreign-home" 2>/dev/null; then

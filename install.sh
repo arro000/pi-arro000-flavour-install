@@ -8,8 +8,7 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 [[ $EUID != 0 || -O $HOME ]] || fail 'Use a clean root login shell.'
 
 work=$(mktemp -d)
-stage=
-trap 'rm -rf -- "$work"; if [[ -n $stage ]]; then rm -rf -- "$stage"; fi' EXIT
+trap 'rm -rf -- "$work"' EXIT
 node_ok() {
   command -v npm >/dev/null && node -e '
     const [major, minor] = process.versions.node.split(".").map(Number);
@@ -17,41 +16,118 @@ node_ok() {
   ' >/dev/null 2>&1
 }
 
-runtime="$HOME/.local/opt/nodejs"
+check_dir() {
+  if [[ $EUID == 0 ]]; then
+    [[ ! -L $1 && ( ! -e $1 || -O $1 ) ]] || fail "Refusing to use $1 as root."
+  fi
+}
+
+# Append once; do not overwrite or follow links to another profile.
+append_profile() {
+  local file=$1 marker=$2
+  if [[ -L $file || ( -e $file && ! -f $file ) || ( -e $file && ! -O $file ) ]]; then
+    echo "Skipping $file; add the PATH setup shown below there manually." >&2
+    cat >&2
+    return
+  fi
+  if [[ -f $file ]] && grep -Fxq "$marker" "$file"; then return; fi
+  { printf '\n%s\n' "$marker"; cat; } >> "$file"
+}
+
+configure_shell() {
+  local mode=$1 shell=${SHELL:-/bin/bash} login dir code path
+  shell=${shell##*/}
+  if [[ $mode == fnm ]]; then
+    code='case ":$PATH:" in *":$HOME/.local/share/fnm:"*) ;; *) export PATH="$HOME/.local/share/fnm:$PATH";; esac
+if command -v fnm >/dev/null && [ -z "${FNM_MULTISHELL_PATH:-}" ]; then
+  eval "$(fnm env --shell SHELL_TYPE)"
+fi'
+  else
+    code='case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH";; esac'
+  fi
+  case $shell in
+    bash)
+      login="$HOME/.profile"
+      if [[ -e $HOME/.bash_profile || -L $HOME/.bash_profile ]]; then login="$HOME/.bash_profile"
+      elif [[ -e $HOME/.bash_login || -L $HOME/.bash_login ]]; then login="$HOME/.bash_login"; fi
+      append_profile "$HOME/.bashrc" "# Pi Flavour: $mode" <<< "${code//SHELL_TYPE/bash}"
+      append_profile "$login" "# Pi Flavour: $mode" <<< "${code//SHELL_TYPE/bash}"
+      ;;
+    zsh)
+      dir=${ZDOTDIR:-$HOME}
+      check_dir "$dir"
+      append_profile "$dir/.zshrc" "# Pi Flavour: $mode" <<< "${code//SHELL_TYPE/zsh}"
+      ;;
+    fish)
+      dir=${XDG_CONFIG_HOME:-$HOME/.config}
+      for path in "$dir" "$dir/fish" "$dir/fish/conf.d"; do check_dir "$path"; done
+      mkdir -p "$dir/fish/conf.d"
+      if [[ $mode == fnm ]]; then
+        code='fish_add_path --path "$HOME/.local/share/fnm"
+if type -q fnm; and not set -q FNM_MULTISHELL_PATH
+    fnm env --shell fish | source
+end'
+      else
+        code='fish_add_path --path "$HOME/.local/bin"'
+      fi
+      append_profile "$dir/fish/conf.d/pi-flavour.fish" "# Pi Flavour: $mode" <<< "$code"
+      ;;
+    *)
+      echo "Set up $mode in your $shell profile: https://github.com/arro000/pi-arro000-flavour-install#managed-installation" >&2
+      ;;
+  esac
+}
+
+install_rtk() {
+  local bin="$HOME/.local/bin" stage existing
+  existing=$(command -v rtk || true)
+  [[ -z $existing || $existing == "$bin/rtk" ]] || return 0
+  case $(uname -s):$(uname -m) in Linux:x86_64|Linux:aarch64|Darwin:x86_64|Darwin:arm64) ;; *) return 0 ;; esac
+  [[ ! -x ${PREFIX:-}/bin/termux-info ]] || return 0
+  check_dir "$HOME/.local"
+  check_dir "$bin"
+  mkdir -p "$bin" || return
+  if [[ ! -e $bin/rtk && ! -L $bin/rtk ]]; then
+    stage=$(mktemp -d "$bin/.rtk.XXXXXXXX") || return
+    if curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/master/install.sh -o "$work/rtk.sh" &&
+      TMPDIR="$work" RTK_INSTALL_DIR="$stage" RTK_EDITION=oss RTK_SKIP_CHECKSUM=0 sh "$work/rtk.sh" &&
+      ln "$stage/rtk" "$bin/rtk"; then
+      rm -rf -- "$stage"
+    else
+      rm -rf -- "$stage"
+      return 1
+    fi
+  fi
+  [[ -f $bin/rtk && -x $bin/rtk ]] || return 1
+  case ":$PATH:" in *":$bin:"*) ;; *) export PATH="$bin:$PATH" ;; esac
+  configure_shell local-bin
+}
+
 if ! node_ok; then
   if [[ -x ${PREFIX:-}/bin/termux-info && -x ${PREFIX:-}/bin/pkg ]]; then
     "$PREFIX/bin/pkg" install -y nodejs npm
     export PATH="$PREFIX/bin:$PATH"
   else
-    case $(uname -s) in Linux) os=linux ;; Darwin) os=darwin ;; *) fail 'Install Node.js 22.19+ and npm for this platform first.' ;; esac
-    case $(uname -m) in x86_64) arch=x64 ;; aarch64|arm64) arch=arm64 ;; *) fail 'Install Node.js 22.19+ and npm for this architecture first.' ;; esac
-    if [[ $EUID == 0 ]]; then
-      for dir in "$HOME/.local" "$HOME/.local/opt" "$runtime"; do
-        [[ ! -L $dir && ( ! -e $dir || -O $dir ) ]] || fail "Refusing to use $dir as root."
-      done
-    fi
-    if [[ ! -e $runtime && ! -L $runtime ]]; then
-      version=v24.18.0
-      base="node-$version-$os-$arch"
-      url="https://nodejs.org/dist/$version"
-      echo 'Downloading Node.js and npm...'
-      curl -fsSL "$url/$base.tar.gz" -o "$work/$base.tar.gz"
-      curl -fsSL "$url/SHASUMS256.txt" -o "$work/SHASUMS256.txt"
-      checksum=(sha256sum)
-      if [[ $os == darwin ]]; then checksum=(shasum -a 256); fi
-      (cd "$work"; awk -v file="$base.tar.gz" '$2 == file {print}' SHASUMS256.txt | "${checksum[@]}" -c -)
-      mkdir -p "$(dirname "$runtime")"
-      stage=$(mktemp -d "$(dirname "$runtime")/.nodejs.XXXXXXXX")
-      tar --no-same-owner -xzf "$work/$base.tar.gz" -C "$stage"
-      if ! "$stage/$base/bin/node" --version; then
-        fail 'Node.js could not start. If libatomic.so.1 is missing, install libatomic1 (Debian/Ubuntu) or libatomic (Fedora) and retry.'
+    case $(uname -s) in Linux|Darwin) ;; *) fail 'Install Node.js 22.19+ and npm for this platform first.' ;; esac
+    fnm_dir="$HOME/.local/share/fnm"
+    if ! command -v fnm >/dev/null; then
+      for dir in "$HOME/.local" "$HOME/.local/share" "$fnm_dir" "$fnm_dir/fnm"; do check_dir "$dir"; done
+      if [[ ! -x $fnm_dir/fnm ]]; then
+        command -v unzip >/dev/null || fail 'Install unzip, then rerun setup.'
+        echo 'Installing fnm...'
+        curl -fsSL https://fnm.vercel.app/install -o "$work/fnm.sh"
+        TMPDIR="$work" bash "$work/fnm.sh" --install-dir "$fnm_dir" --skip-shell --force-no-brew
       fi
-      "$stage/$base/bin/node" -e 'require("node:fs").renameSync(process.argv[1], process.argv[2])' "$stage/$base" "$runtime"
+      export PATH="$fnm_dir:$PATH"
     fi
-    export PATH="$runtime/bin:$PATH"
-    node_ok || fail "Node.js 22.19+ with npm is required. Check $runtime."
-    echo 'Add this to your shell profile to keep these commands on PATH:'
-    printf '%s\n' '  export PATH="$HOME/.local/opt/nodejs/bin:$PATH"'
+    # Node 26 requires libatomic on minimal Debian images; Node 24 LTS works there.
+    fnm install 24
+    fnm default 24
+    activation=$(fnm env --shell bash)
+    eval "$activation"
+    fnm use 24
+    node_ok || fail 'Node.js could not start. If libatomic.so.1 is missing, install libatomic1 (Debian/Ubuntu) or libatomic (Fedora) and retry.'
+    configure_shell fnm
   fi
 fi
 node_ok || fail 'Node.js 22.19+ and npm are required.'
@@ -66,4 +142,8 @@ node --input-type=module -e '
 '
 archive=$(npm pack --silent --ignore-scripts --pack-destination "$work")
 npm install -g --ignore-scripts --engine-strict "$work/$archive"
+if ! install_rtk; then
+  echo 'RTK could not be installed. Pi still works; rerun setup to try again.' >&2
+fi
 node "$(npm root -g)/pi-arro000-flavour-install/installer.mjs"
+echo 'Open a new terminal to pick up any PATH changes.'

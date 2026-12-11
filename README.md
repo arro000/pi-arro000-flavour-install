@@ -31,22 +31,18 @@ Optional: [install RTK](https://www.rtk-ai.app/docs/getting-started/installation
 
 ## Managed installation
 
-### No Node.js? Linux, macOS or Termux
+### Linux, macOS or Termux
 
-Works in a fresh Linux sandbox with Bash, `curl` and `tar`. Downloads Node.js and npm if needed, then sets up Pi and the flavour. No `sudo` or Git required.
+Needs Bash, `curl` and `tar`. If Node.js is missing, setup uses [fnm](https://fnm.vercel.app/) and Node 24 LTS (`unzip` required). Termux uses `pkg`. On supported Linux and macOS systems it also installs RTK if missing.
 
 ```sh
 curl -fsSLo pi-flavour-install.sh https://raw.githubusercontent.com/arro000/pi-arro000-flavour-install/main/install.sh &&
   bash pi-flavour-install.sh
 ```
 
-If it downloads Node on Linux/macOS, run this in your shell and add it to your shell profile:
+Open a **new terminal** after setup. Bash, Zsh and Fish pick up the saved `PATH` automatically. Other shells need [fnm setup](https://fnm.vercel.app/) and `~/.local/bin` on `PATH` if RTK was installed there.
 
-```sh
-export PATH="$HOME/.local/opt/nodejs/bin:$PATH"
-```
-
-### Already have Node.js?
+### npm alternative (including Windows)
 
 With [Node.js 22.19+ and npm](https://nodejs.org/en/download) plus Git:
 
@@ -55,7 +51,7 @@ npm install -g --ignore-scripts --allow-git=all github:arro000/pi-arro000-flavou
 pi-arro000-flavour-install
 ```
 
-Use a [writable npm prefix](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally) on `PATH`. Setup reuses `pi` if present; otherwise npm installs the official package. If you’re already root, setup runs as root. Prefer a regular account outside a sandbox.
+Use a [writable npm prefix](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally) on `PATH`. This route needs a [separate RTK install](https://www.rtk-ai.app/docs/getting-started/installation/). Both routes reuse `pi` if it’s already installed and never call `sudo`.
 
 ### Keep or remove the manager
 
@@ -65,7 +61,7 @@ Run `pi-flavour-manager` to update extensions or change presets. To remove **onl
 npm uninstall -g pi-arro000-flavour-install
 ```
 
-Pi, Node.js, extensions and settings stay installed.
+Pi, fnm, Node.js, RTK, extensions and settings stay installed.
 
 ## Development
 

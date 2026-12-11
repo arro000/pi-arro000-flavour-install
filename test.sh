@@ -30,25 +30,21 @@ printf 'npm install\n' >> "$HOME/npm-log"
 SH
 chmod +x "$work/bin/npm"
 
-# The no-Node bootstrap rejects a corrupt download before publishing Node.
-if [[ $(uname -s) =~ ^(Linux|Darwin)$ && $(uname -m) =~ ^(x86_64|aarch64|arm64)$ ]]; then
+# The bootstrap stops if it cannot download fnm, without falling back to a private Node.
+if [[ $(uname -s) =~ ^(Linux|Darwin)$ ]]; then
   mkdir "$work/bootstrap-bin"
   printf '#!/bin/sh\nexit 1\n' > "$work/bootstrap-bin/node"
+  printf '#!/bin/sh\nexit 0\n' > "$work/bootstrap-bin/unzip"
   cp "$work/bin/npm" "$work/bootstrap-bin/npm"
   cat > "$work/bootstrap-bin/curl" <<'SH'
 #!/bin/bash
-set -eu
-case $2 in
-  https://nodejs.org/dist/*/node-*.tar.gz) printf 'corrupt archive\n' > "$4" ;;
-  https://nodejs.org/dist/*/SHASUMS256.txt)
-    files=("${4%/*}"/node-*.tar.gz)
-    printf '%064d  %s\n' 0 "${files[0]##*/}" > "$4" ;;
-  *) exit 99 ;;
-esac
+[[ $2 == https://fnm.vercel.app/install ]] || exit 99
+printf 'fnm download blocked\n' >&2
+exit 22
 SH
-  chmod +x "$work/bootstrap-bin/"{node,curl}
-  if PATH="$work/bootstrap-bin:$PATH" bash install.sh > "$work/log" 2>&1; then exit 1; fi
-  grep -Fq 'FAILED' "$work/log"
+  chmod +x "$work/bootstrap-bin/"{node,unzip,curl}
+  if PREFIX= PATH="$work/bootstrap-bin:/usr/bin:/bin" bash install.sh > "$work/log" 2>&1; then exit 1; fi
+  grep -Fq 'fnm download blocked' "$work/log"
   [[ ! -e $HOME/.local && ! -e $HOME/npm-log ]]
 fi
 

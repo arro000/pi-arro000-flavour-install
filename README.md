@@ -47,7 +47,7 @@ npm install -g --ignore-scripts --allow-git=all github:arro000/pi-arro000-flavou
 pi-arro000-flavour-install
 ```
 
-The first command installs **only the manager and setup command**. The second sets up Pi and missing packages, and offers the optional presets and Guardrails. It does not change PATH or install Node.js or RTK. If a package install fails, setup stops at that package; fix the error and rerun. Already configured packages are kept, including any pins or filters. For RTK, follow the manual step above; it works independently of the manager.
+The first command installs **only the manager and setup command**. The second sets up Pi and missing packages, and offers the optional presets and Guardrails. It does not change PATH or install Node.js or RTK. If a package install fails, setup stops at that package; fix the error and rerun. Already configured packages are kept, including any pins or filters. To install RTK separately, follow [RTK’s installation guide](https://www.rtk-ai.app/docs/getting-started/installation/). It works independently of the manager.
 
 The installer never calls `sudo`. If you’re already in a root login shell on Linux or macOS, the same commands run as root and use root’s npm prefix and Pi configuration. That prefix can expose the binaries system-wide, but extensions and presets still belong to the current account. Use root’s own environment, and prefer a regular account outside isolated environments: Pi and its extensions can run with root privileges.
 

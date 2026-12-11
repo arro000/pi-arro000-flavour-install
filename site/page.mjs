@@ -1,5 +1,15 @@
 import { torusShader } from './torus.mjs';
 
+// Keep existing links to either guide working when its panel is hidden.
+function selectLinkedGuide() {
+  const match = /^#(manual|managed)-installation$/.exec(location.hash);
+  if (!match) return;
+  document.getElementById(`${match[1]}-option`).checked = true;
+  document.getElementById(`${match[1]}-installation`).scrollIntoView();
+}
+selectLinkedGuide();
+window.addEventListener('hashchange', selectLinkedGuide);
+
 const screen = document.querySelector('#torus');
 const button = document.querySelector('#motion');
 const context = screen.getContext('2d');

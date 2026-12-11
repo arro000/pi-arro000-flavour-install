@@ -25,24 +25,24 @@ jobs:
           node -p 'require("./packages.json")
             .map(source => `   pi install ${source}`).join("\n")' \
             > "$guide.commands"
-          awk -v commands="$guide.commands" '
+          awk -v base="$guide" -v commands="$guide.commands" '
             /^## Development$/ {exit}
-            /^## Installation$/ {show=1}
-            show && /<!-- manual-commands -->/ {
-              print "   ```sh"
-              while ((getline command < commands) > 0) print command
-              print "   ```"
+            /^## (Manual|Managed) installation$/ {
+              file = base "." tolower($2) ".md"
+            }
+            file && /<!-- manual-commands -->/ {
+              print "   ```sh" > file
+              while ((getline command < commands) > 0) print command > file
+              print "   ```" > file
               next
             }
-            show' README.md > "$guide.md"
-          npm exec --yes --package=marked@18.3.0 -- \
-            marked -i "$guide.md" -o "$guide.html"
+            file {print > file}' README.md
           for mode in manual managed; do
-            heading="${mode^} installation"
-            sed -i "s/<h2>$heading/<h2 id=\"$mode-installation\">$heading/" \
-              "$guide.html"
+            test -s "$guide.$mode.md"
+            npm exec --yes --package=marked@18.3.0 -- \
+              marked -i "$guide.$mode.md" -o "$guide.$mode.html"
+            sed -i "/<!-- $mode-guide -->/r $guide.$mode.html" site/index.html
           done
-          sed -i "/<!-- usage-guide -->/r $guide.html" site/index.html
       # v5.0.0
       - uses: >-
           actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9

@@ -18,9 +18,14 @@
   p { color: var(--muted); }
   .intro { max-width: 33ch; margin: 0 0 1.5rem; }
   button { display: inline-block; padding: .5rem .85rem; border: 1px solid var(--line); border-radius: .4rem; }
-  .install-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; }
-  .install-link { display: inline-block; padding: .65rem 1rem; border: 1px solid var(--accent); border-radius: .4rem; text-decoration: none; font-weight: 650; }
-  .primary { color: #0b1919; background: var(--accent); }
+  .install-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; min-width: 0; padding: 0; margin: 0; border: 0; }
+  .install-options legend { margin-bottom: .7rem; font-size: 1.25rem; font-weight: 700; }
+  .install-options label { cursor: pointer; }
+  .install-options label:hover, .install-options label:has(:checked) { border-color: var(--accent); }
+  .install-options input { margin: 0 .4rem 0 0; accent-color: var(--accent); }
+  .install-summary { display: block; margin-top: .5rem; color: var(--muted); }
+  #installation:has(#manual-option:checked) #managed-installation,
+  #installation:has(#managed-option:checked) #manual-installation { display: none; }
   .guide h2 { scroll-margin-top: 1rem; }
   figure { margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: .65rem; background: var(--panel); }
   .stage-bar { justify-content: space-between; min-height: 3rem; padding: .45rem .8rem; border-bottom: 1px solid var(--line); }
@@ -52,18 +57,6 @@
       <canvas id="torus" width="144" height="72" aria-hidden="true"></canvas>
     </figure>
   </header>
-  <section class="install-options" aria-label="Choose an installation method">
-    <article class="panel">
-      <h2>Manual</h2>
-      <p>Keep your Pi or install it the official way. Copy the extension commands and apply only the settings you want. No manager.</p>
-      <a class="install-link primary" href="#manual-installation">Open the manual guide</a>
-    </article>
-    <article class="panel">
-      <h2>Managed</h2>
-      <p>Set up the flavour using your existing Pi or npm. Remove the manager at any time and keep Pi, extensions and settings.</p>
-      <a class="install-link" href="#managed-installation">Install with the manager</a>
-    </article>
-  </section>
   <section class="panel" aria-labelledby="included">
     <h2 id="included">What’s in the flavour</h2>
     <ul id="packages">
@@ -72,8 +65,24 @@
     </ul>
     <noscript><a href="./packages.json">View the extension list</a></noscript>
   </section>
-  <section class="guide panel" aria-label="Usage" id="installation">
-<!-- usage-guide -->
+  <section id="installation" aria-label="Installation">
+    <fieldset class="install-options">
+      <legend>Choose an installation method</legend>
+      <label class="panel">
+        <input type="radio" name="installation" id="manual-option" aria-controls="manual-installation" aria-labelledby="manual-title" aria-describedby="manual-summary" checked><strong id="manual-title">Manual</strong>
+        <span class="install-summary" id="manual-summary">Keep your Pi or install it the official way. Copy the extension commands and apply only the settings you want. No manager.</span>
+      </label>
+      <label class="panel">
+        <input type="radio" name="installation" id="managed-option" aria-controls="managed-installation" aria-labelledby="managed-title" aria-describedby="managed-summary"><strong id="managed-title">Managed</strong>
+        <span class="install-summary" id="managed-summary">Set up the flavour using your existing Pi or npm. Remove the manager at any time and keep Pi, extensions and settings.</span>
+      </label>
+    </fieldset>
+    <section class="guide panel" id="manual-installation" aria-label="Manual installation">
+<!-- manual-guide -->
+    </section>
+    <section class="guide panel" id="managed-installation" aria-label="Managed installation">
+<!-- managed-guide -->
+    </section>
   </section>
 </main>
 <script type="module" src="./page.mjs"></script>

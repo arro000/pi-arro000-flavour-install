@@ -1,15 +1,16 @@
-import { realpath } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
+#!/usr/bin/env node
 import { bootstrap } from './manager.mjs';
 
 try {
-  if (process.getuid?.() === 0) throw new Error('Run the installer as a regular user.');
-  const stage = process.argv[2] && await realpath(process.argv[2]);
-  const source = process.env.PI_FLAVOUR_NODE_SOURCE;
-  const node = source && await realpath(source);
-  const fnm = stage && ['fnm', 'fnm.exe'].includes(process.env.PI_FLAVOUR_FNM_SOURCE) ? resolve(stage, 'fnm') : undefined;
-  if (node && (!stage || !node.startsWith(`${stage}${sep}`))) throw new Error('Invalid Node staging directory');
-  await bootstrap({ node, fnm });
+  if (process.argv.length === 3 && process.argv[2] === '--help') {
+    process.stdout.write('Usage: pi-arro000-flavour-install\n');
+  } else {
+    if (process.argv.length !== 2) throw new Error('Unexpected arguments. Use --help for usage.');
+    if (process.getuid?.() === 0) {
+      process.stderr.write('Running as root. Pi follows the configured global npm prefix, extensions use the current account, and both can run with root privileges.\n');
+    }
+    await bootstrap();
+  }
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

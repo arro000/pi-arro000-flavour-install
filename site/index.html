@@ -17,8 +17,11 @@
   h1 { margin: .4rem 0 .75rem; font-size: clamp(2.3rem, 6vw, 4.3rem); line-height: 1.04; letter-spacing: -.05em; }
   p { color: var(--muted); }
   .intro { max-width: 33ch; margin: 0 0 1.5rem; }
-  .primary, button { display: inline-block; padding: .5rem .85rem; border: 1px solid var(--line); border-radius: .4rem; }
-  .primary { color: #0b1919; border-color: var(--accent); background: var(--accent); text-decoration: none; font-weight: 650; }
+  button { display: inline-block; padding: .5rem .85rem; border: 1px solid var(--line); border-radius: .4rem; }
+  .install-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; }
+  .install-link { display: inline-block; padding: .65rem 1rem; border: 1px solid var(--accent); border-radius: .4rem; text-decoration: none; font-weight: 650; }
+  .primary { color: #0b1919; background: var(--accent); }
+  .guide h2 { scroll-margin-top: 1rem; }
   figure { margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: .65rem; background: var(--panel); }
   .stage-bar { justify-content: space-between; min-height: 3rem; padding: .45rem .8rem; border-bottom: 1px solid var(--line); }
   #torus { display: block; width: 100%; height: auto; aspect-ratio: 2; background: radial-gradient(ellipse, #1d3344, #090e17 70%); }
@@ -35,27 +38,35 @@
   a { color: var(--accent); }
   ul { padding-left: 1.2em; overflow-wrap: anywhere; }
   @media (min-width: 44rem) { #packages { columns: 2; gap: 2rem; } }
-  @media (max-width: 43.99rem) { .hero { grid-template-columns: 1fr; } }
+  @media (max-width: 43.99rem) { .hero, .install-options { grid-template-columns: 1fr; } }
 </style>
 <main>
   <nav aria-label="Project"><span class="label">By arro000</span><a href="https://github.com/arro000/pi-arro000-flavour-install">GitHub ↗</a></nav>
   <header class="hero">
     <div>
       <h1>Pi Flavour</h1>
-      <p class="intro">Install Pi with arro000’s extensions, theme and settings. Update them from one terminal menu.</p>
-      <a class="primary" href="#installation">View install commands</a>
+      <p class="intro">Add arro000’s extensions, theme and settings to a regular Pi installation.</p>
     </div>
     <figure>
       <div class="stage-bar"><span class="label">Preview / Torus</span><button id="motion" type="button" hidden>Pause</button></div>
       <canvas id="torus" width="144" height="72" aria-hidden="true"></canvas>
     </figure>
   </header>
+  <section class="install-options" aria-label="Choose an installation method">
+    <article class="panel">
+      <h2>Manual</h2>
+      <p>Keep your Pi or install it the official way. Copy the extension commands and apply only the settings you want. No manager.</p>
+      <a class="install-link primary" href="#manual-installation">Open the manual guide</a>
+    </article>
+    <article class="panel">
+      <h2>Managed</h2>
+      <p>Set up the flavour using your existing Pi or npm. Remove the manager at any time and keep Pi, extensions and settings.</p>
+      <a class="install-link" href="#managed-installation">Install with the manager</a>
+    </article>
+  </section>
   <section class="panel" aria-labelledby="included">
-    <h2 id="included">What gets installed</h2>
+    <h2 id="included">What’s in the flavour</h2>
     <ul id="packages">
-      <li>Per-user Pi and pi-flavour-manager</li>
-      <li>Node.js (reused or installed if missing)</li>
-      <li>RTK if missing (supported desktops)</li>
       <li>Optional: Pi presets with Codemode</li>
       <li>Optional: <a href="https://www.npmjs.com/package/@aliou/pi-guardrails">Guardrails</a></li>
     </ul>

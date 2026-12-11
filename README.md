@@ -7,90 +7,78 @@
   [![MIT License](https://img.shields.io/badge/license-MIT-F92672?style=flat-square)](LICENSE)
 </div>
 
-## What gets installed
-
-- **Per-user installation:** on Linux, macOS and WSL, Pi and the manager live in `$XDG_DATA_HOME/pi-arro000` (default `~/.local/share/pi-arro000`) with launchers in `~/.local/bin`. On Windows they live under `%LOCALAPPDATA%\PiArro000` with a user PATH entry. Termux uses its own `$PREFIX`. Existing unrelated launchers are not overwritten.
-- **Tools:** the installer reuses a compatible Node.js, including one from a version manager. If needed, it installs a private Node.js runtime via fnm (or `pkg` on Termux). RTK is reused if available; otherwise the supported desktop binary is downloaded and checksum-verified.
-- **Per user:** [20 Pi packages](packages.json) under the user’s Pi setup. Optional presets enable Codemode (`+codemode`), Monokai Contrast, Open TUI and the RTK optimizer configuration. Guardrails remains opt-in.
-
-## Requirements
-
-Run as your regular user. Installing and removing Pi Flavour itself does not require `sudo`, UAC or Android root. You need internet access, Node.js **22.19.0 or newer** with npm (installed automatically if missing), and `tar` on desktop. Installing fnm on Linux/macOS also needs Bash, `curl` and `unzip`. Git is needed for the `npx` GitHub route and for Pi’s shell tools on Windows.
-
 ## Installation
 
-If `npx` and Git are already available, run this on any supported platform:
+Choose **[manual](#manual-installation)** to keep your Pi installation and add the flavour yourself, or **[managed](#managed-installation)** to install the same extensions and presets with a separate manager.
+
+## Manual installation
+
+1. **Install Pi only if you don’t already have it.** The [official Pi quickstart](https://docs.pi.dev/latest/quickstart#1-install-pi) offers a standalone release with pinned dependencies, plus npm and Nix options. For the npm route, with Node.js 22.19+ and npm (see [Termux setup](https://docs.pi.dev/latest/termux) on Android):
+
+   ```sh
+   npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+   pi --version
+   ```
+
+2. **Add the extensions you want.** In your home directory (or outside a Pi project), run one `pi install` per source in [packages.json](https://github.com/arro000/pi-arro000-flavour-install/blob/main/packages.json). For example, `pi install npm:pi-goal-x`. Guardrails is separate and optional: `pi install npm:@aliou/pi-guardrails`. Review each package before installing it: extensions can run code with your account’s permissions.
+
+   <!-- manual-commands -->
+
+3. **Apply the optional presets.** Back up existing files, then merge the desired keys into the files below. Paths are relative to `~/.pi/agent` (or `$PI_CODING_AGENT_DIR` if set). Create any missing files and parent directories. Don’t replace `settings.json`: keep your `packages` list and other preferences, and replace any `-codemode` with `+codemode` in `defaultTools` if you want Codemode enabled (add it if neither is present). Keep your own provider and model if the sample defaults don’t suit you.
+
+   | Preset | Destination |
+   | --- | --- |
+   | [Pi settings](https://github.com/arro000/pi-arro000-flavour-install/blob/main/pi-settings.json) | `settings.json` |
+   | [Open TUI](https://github.com/arro000/pi-arro000-flavour-install/blob/main/open-tui.json) | `open-tui.json` |
+   | [RTK optimizer](https://github.com/arro000/pi-arro000-flavour-install/blob/main/rtk-settings.json) | `extensions/pi-rtk-optimizer/config.json` |
+
+4. **Install RTK separately if you want it.** Follow [RTK’s installation guide](https://www.rtk-ai.app/docs/getting-started/installation/) for your platform and use `rtk --version` to check it’s on PATH. The optimizer can run without the RTK binary.
+
+Start `pi`, then use `/login` and `/model` as needed. Use `pi update --extensions` to update the extensions, `pi remove <source>` to remove one, and update Pi the same way you installed it. No flavour manager or replacement launcher is installed.
+
+## Managed installation
+
+**No private copy or custom `pi` launcher.** If `pi` is already on PATH, setup uses it as-is. Otherwise it runs the same `npm install -g --ignore-scripts @earendil-works/pi-coding-agent` as the manual route, with an engine check. npm creates the normal `pi` command in its configured global prefix. Extensions are installed with `pi install` and presets are optional.
+
+Install Node.js **22.19.0 or newer** with npm through your usual package manager or from [nodejs.org](https://nodejs.org/en/download). You’ll also need Git for the GitHub install command below. Make sure your npm global command directory (`$(npm prefix -g)/bin` on Unix, the prefix itself on Windows) is on PATH and writable by your account. For permission errors, see [npm’s guide to user-writable global installs](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
 
 ```sh
-npx --yes --allow-git=all github:arro000/pi-arro000-flavour-install
+npm install -g --ignore-scripts --allow-git=all github:arro000/pi-arro000-flavour-install
+pi-arro000-flavour-install
 ```
 
-## Installation without Node.js
+The first command installs **only the manager and setup command**. The second sets up Pi and missing packages, and offers the optional presets and Guardrails. It does not change PATH or install Node.js or RTK. If a package install fails, setup stops at that package; fix the error and rerun. Already configured packages are kept, including any pins or filters. For RTK, follow the manual step above; it works independently of the manager.
 
-### Linux, macOS and WSL
+The installer never calls `sudo`. If you’re already in a root login shell on Linux or macOS, the same commands run as root and use root’s npm prefix and Pi configuration. That prefix can expose the binaries system-wide, but extensions and presets still belong to the current account. Use root’s own environment, and prefer a regular account outside isolated environments: Pi and its extensions can run with root privileges.
 
-Run in Bash (`tar` required):
-
-```sh
-(
-  set -e
-  work=$(mktemp -d)
-  trap 'rm -rf "$work"' EXIT
-  curl -fsSL https://github.com/arro000/pi-arro000-flavour-install/archive/refs/heads/main.tar.gz \
-    -o "$work/source.tar.gz"
-  tar -xzf "$work/source.tar.gz" -C "$work"
-  bash "$work/pi-arro000-flavour-install-main/install.sh"
-)
-```
-
-On Debian/Ubuntu (including Debian-based sandboxes), Node may need `libatomic1`. If Node cannot load `libatomic.so.1`, install the OS dependency in the sandbox (or ask its administrator), then retry. Pi Flavour does not install OS packages with `sudo`.
-
-### Native Windows
-
-Run in PowerShell:
-
-```powershell
-$work = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
-New-Item -ItemType Directory -Path $work | Out-Null
-try {
-    $zip = Join-Path $work 'source.zip'
-    Invoke-WebRequest -UseBasicParsing 'https://github.com/arro000/pi-arro000-flavour-install/archive/refs/heads/main.zip' -OutFile $zip
-    Expand-Archive -LiteralPath $zip -DestinationPath $work
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $work 'pi-arro000-flavour-install-main/install.ps1')
-} finally {
-    Remove-Item -LiteralPath $work -Recurse -Force
-}
-```
-
-### Android (Termux)
-
-```sh
-pkg install -y git &&
-  git clone https://github.com/arro000/pi-arro000-flavour-install.git &&
-  bash pi-arro000-flavour-install/install.sh
-```
-
-## Manage, migrate or uninstall
-
-Open a new shell and run (on Unix, make sure `~/.local/bin` or Termux’s `$PREFIX/bin` is on PATH):
+## Update or remove the manager
 
 ```sh
 pi-flavour-manager
 ```
 
-Updating from a system-wide flavour installs a separate per-user copy and leaves the old shared files intact. Settings, sessions and extensions keep their current paths. If the shell still selects the old commands, put the user launcher directory first on PATH (`fish_add_path -m ~/.local/bin` in Fish), or use the absolute launcher path printed by the installer. On Windows, Machine PATH entries can precede User PATH entries; use `%LOCALAPPDATA%\PiArro000\bin\pi-flavour-manager.cmd` directly if an older machine-wide launcher takes precedence.
+The menu can update your user extensions with `pi update --extensions` and apply or remove the tracked presets. Rerun `pi-arro000-flavour-install` to install missing flavour packages. Update Pi and any external tools the same way you installed them. To update the manager, repeat its `npm install -g` command.
 
-1. **Update** checks the installer version on GitHub, asks before installing a newer revision, and otherwise updates Pi and RTK if installed by the flavour. It also updates all configured user packages, including ones you added yourself, and installs any missing flavour packages. Pi still respects pinned versions and ignores project-local packages for this command. This action does not update or replace Node.js or fnm. `pi-flavour-manager --version` prints the installed flavour version.
-2. **Apply / remove presets** changes only this user’s settings. Removal restores tracked values if they haven’t changed since application. Older settings with no ownership record are not guessed or removed.
-3. **Migrate legacy installation** checks the new Pi first, imports the prior extension tracking, and disables the old flavour’s launchers, symlinks and PATH entries. It keeps old binaries and config; legacy launcher files are renamed to `.legacy`. Open a new shell after migration.
-4. **Uninstall** removes this user’s Pi Flavour launchers, installation and tracked extensions. It asks separately about presets and about each flavour-installed tool (RTK, fnm and the fallback Node runtime). External tools and Termux packages are kept.
+**To remove only the manager and setup command:**
 
-On Node.js 24 or newer, the manager uses [Vercel Labs TUI](https://github.com/vercel-labs/tui) for its arrow-key menu and a color torus on terminals with 256 colors or more. During installation and updates, the torus and progress stay above a scrolling live log. If a step fails, the recent log is printed after the terminal is restored. Smaller terminals fall back to plain text, and Node.js 22 can still use the numbered menu and ASCII progress.
+```sh
+npm uninstall -g pi-arro000-flavour-install
+```
 
-Start Pi with `pi`, then use `/login` to connect a provider and `/model` to select an available model. Close Pi before updating or uninstalling. Pi extensions can execute code under your user account; review the package list before installing. There is no global rollback if a later step fails.
+Pi, installed extensions, presets, credentials, sessions, Node.js and RTK are left alone. Remove presets from the menu first if you don’t want to keep them. To remove an extension separately, run `pi remove <source>`.
+
+On Node.js 24+ with the optional [Vercel TUI](https://github.com/vercel-labs/tui) dependency, the manager uses an arrow-key menu and a color torus on capable terminals. Otherwise it falls back to a numbered menu and text progress.
+
+## Switch from an older Pi Flavour
+
+Versions before 0.4 installed their own Pi launcher and could redirect an existing standalone launcher. The new setup stops if it finds an old flavour launcher on PATH. It doesn’t rewrite your launchers, remove the old files, or change your shell profiles.
+
+1. Check what your shell sees with `type -a pi pi-flavour-manager` (Bash/Zsh) or `where.exe pi pi-flavour-manager` (Windows). Back up and move the old flavour launchers out of PATH, or remove their dedicated directory from PATH. On Unix, check where the symlinks point first: the old flavour used `~/.local/bin`, `$PREFIX/bin` or `/usr/local/bin` with targets under `pi-arro000`; older versions also used `~/.pi/agent/flavour-bin`. Don’t rename unrelated launchers. For machine-wide launchers, ask the administrator or put the native commands ahead of them.
+2. If the old installer redirected `~/.pi/agent/bin/pi`, check for `pi.before-flavour` in the same folder. If it’s the original standalone launcher and `pi` is the old bridge, back up the bridge and restore `pi.before-flavour` as `pi`. If neither launcher works, install a fresh Pi via the official quickstart. Don’t delete `~/.pi/agent` or run the old manager’s Uninstall action if you want to keep the extensions.
+3. Open a new shell, verify `pi --version`, then follow the managed steps above, or keep the native Pi and follow the manual route. Ensure your shell selects the new manager if both versions are installed (`pi-flavour-manager --version`).
 
 ## Development
 
-Run `bash test.sh` for the offline installer checks. The [Pages source](site/) shares the torus shader and package list with the installer. To deploy, select **GitHub Actions** under **Settings → Pages** and run the [Pages workflow](.github/workflows/pages.yml).
+Run `bash test.sh` for the offline installer checks. The [Pages source](site/) shares the torus shader and package list with the installer and generates the copyable `pi install` commands from that same list. To deploy, select **GitHub Actions** under **Settings → Pages** and run the [Pages workflow](.github/workflows/pages.yml).
 
 [MIT](LICENSE) · Pi and its extensions retain their own licenses.

@@ -22,10 +22,26 @@ jobs:
         run: |
           cp torus.mjs packages.json site/
           guide="$RUNNER_TEMP/usage"
-          awk '/^## Development$/ {exit}
-               /^## Installation$/ {show=1} show' README.md > "$guide.md"
+          node -p 'require("./packages.json")
+            .map(source => `   pi install ${source}`).join("\n")' \
+            > "$guide.commands"
+          awk -v commands="$guide.commands" '
+            /^## Development$/ {exit}
+            /^## Installation$/ {show=1}
+            show && /<!-- manual-commands -->/ {
+              print "   ```sh"
+              while ((getline command < commands) > 0) print command
+              print "   ```"
+              next
+            }
+            show' README.md > "$guide.md"
           npm exec --yes --package=marked@18.3.0 -- \
             marked -i "$guide.md" -o "$guide.html"
+          for mode in manual managed; do
+            heading="${mode^} installation"
+            sed -i "s/<h2>$heading/<h2 id=\"$mode-installation\">$heading/" \
+              "$guide.html"
+          done
           sed -i "/<!-- usage-guide -->/r $guide.html" site/index.html
       # v5.0.0
       - uses: >-

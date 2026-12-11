@@ -1,18 +1,17 @@
 {
   "name": "pi-arro000-flavour-install",
-  "version": "0.3.1",
-  "description": "Installer for arro000’s Pi setup",
+  "version": "0.4.0",
+  "description": "Installer for arro000\u2019s Pi setup",
   "license": "MIT",
   "repository": "github:arro000/pi-arro000-flavour-install",
-  "bin": "./launch.mjs",
+  "bin": {
+    "pi-arro000-flavour-install": "./installer.mjs",
+    "pi-flavour-manager": "./manager.mjs"
+  },
   "files": [
-    "launch.mjs",
-    "install.sh",
-    "install.ps1",
     "installer.mjs",
     "torus.mjs",
     "tui.mjs",
-    "rtk.mjs",
     "packages.json",
     "pi-settings.json",
     "open-tui.json",
@@ -20,10 +19,15 @@
     "manager.mjs",
     "presets.mjs",
     "system.mjs",
-    "migration.mjs",
     "progress.mjs"
   ],
   "scripts": {
     "test": "bash test.sh"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "optionalDependencies": {
+    "tui": "0.4.1"
   }
 }
